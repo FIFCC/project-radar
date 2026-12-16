@@ -170,7 +170,7 @@ export function LeftRail({
           <span className="nav-count">{archivedCount}</span>
         </button>
         <button type="button" className="nav-item" onClick={onOpenSettings}>
-          <span>设置与备份</span>
+          <span>同步与设置</span>
         </button>
       </div>
     </aside>

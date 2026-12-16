@@ -1,7 +1,9 @@
-import type { AiConfig, BoardItem, Category, WorkspaceSnapshot } from '../types/board';
+import type { AiConfig, BoardItem, Category, GithubSyncConfig, WorkspaceSnapshot } from '../types/board';
 
 const WORKSPACE_STORAGE_KEY = 'project_radar_workspace_v1';
 const AI_CONFIG_STORAGE_KEY = 'project_radar_ai_config_v1';
+const GITHUB_SYNC_CONFIG_KEY = 'project_radar_github_sync_v1';
+const GITHUB_SYNC_SHA_KEY = 'project_radar_github_sync_sha_v1';
 const DEFAULT_WORKSPACE_ID = 'local-personal';
 
 function ymdOffset(offsetDays: number): string {
@@ -174,6 +176,10 @@ export interface StorageAdapter {
   saveWorkspace(snapshot: WorkspaceSnapshot): void;
   loadAiConfig(): AiConfig;
   saveAiConfig(config: AiConfig): void;
+  loadGithubSyncConfig(): GithubSyncConfig;
+  saveGithubSyncConfig(config: GithubSyncConfig): void;
+  loadLastSyncedSha(): string | null;
+  saveLastSyncedSha(sha: string | null): void;
 }
 
 export const localStorageAdapter: StorageAdapter = {
@@ -199,7 +205,7 @@ export const localStorageAdapter: StorageAdapter = {
     try {
       localStorage.setItem(
         WORKSPACE_STORAGE_KEY,
-        JSON.stringify({ ...snapshot, updatedAt: new Date().toISOString() })
+        JSON.stringify({ ...snapshot, updatedAt: snapshot.updatedAt || new Date().toISOString() })
       );
     } catch {
       // ignore quota errors
@@ -226,6 +232,49 @@ export const localStorageAdapter: StorageAdapter = {
   saveAiConfig(config: AiConfig): void {
     try {
       localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // ignore
+    }
+  },
+
+  loadGithubSyncConfig(): GithubSyncConfig {
+    try {
+      const raw = localStorage.getItem(GITHUB_SYNC_CONFIG_KEY);
+      if (raw) {
+        return JSON.parse(raw) as GithubSyncConfig;
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      owner: 'FIFCC',
+      repo: 'project-radar-data',
+      branch: 'main',
+      path: 'workspace.json',
+      token: ''
+    };
+  },
+
+  saveGithubSyncConfig(config: GithubSyncConfig): void {
+    try {
+      localStorage.setItem(GITHUB_SYNC_CONFIG_KEY, JSON.stringify(config));
+    } catch {
+      // ignore
+    }
+  },
+
+  loadLastSyncedSha(): string | null {
+    try {
+      return localStorage.getItem(GITHUB_SYNC_SHA_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  saveLastSyncedSha(sha: string | null): void {
+    try {
+      if (sha) localStorage.setItem(GITHUB_SYNC_SHA_KEY, sha);
+      else localStorage.removeItem(GITHUB_SYNC_SHA_KEY);
     } catch {
       // ignore
     }

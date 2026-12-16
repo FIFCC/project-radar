@@ -51,6 +51,16 @@ export interface AiConfig {
   model: string;
 }
 
+export interface GithubSyncConfig {
+  owner: string;
+  repo: string;
+  branch: string;
+  path: string;
+  token: string;
+}
+
+export type SyncStatus = 'unconfigured' | 'idle' | 'syncing' | 'synced' | 'error';
+
 export interface AiParsedProject {
   title?: string;
   startDate?: string;

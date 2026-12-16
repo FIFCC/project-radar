@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AiConfig, BoardItem, HealthOverride, WorkspaceSnapshot } from './types/board';
+import type {
+  AiConfig,
+  BoardItem,
+  GithubSyncConfig,
+  HealthOverride,
+  SyncStatus,
+  WorkspaceSnapshot
+} from './types/board';
 import {
   createEmptySnapshot,
   createId,
@@ -8,6 +15,7 @@ import {
   parseBackupJson
 } from './services/storage';
 import { evaluateBoardHealth, formatDateRange, getCurrentFollowup } from './services/healthEngine';
+import { isGithubSyncConfigured, smartSyncWithGithub } from './services/githubSync';
 import { BriefSection } from './components/BriefSection';
 import { LeftRail } from './components/LeftRail';
 import { BoardTrack } from './components/BoardTrack';
@@ -64,6 +72,14 @@ export function App() {
     localStorageAdapter.loadWorkspace()
   );
   const [aiConfig, setAiConfig] = useState<AiConfig>(() => localStorageAdapter.loadAiConfig());
+  const [githubConfig, setGithubConfig] = useState<GithubSyncConfig>(() =>
+    localStorageAdapter.loadGithubSyncConfig()
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
+    isGithubSyncConfigured(localStorageAdapter.loadGithubSyncConfig()) ? 'idle' : 'unconfigured'
+  );
+  const [syncError, setSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('ALL');
   const [viewArchive, setViewArchive] = useState(false);
@@ -88,8 +104,21 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
+  const pushTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
+
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const githubConfigRef = useRef(githubConfig);
+  githubConfigRef.current = githubConfig;
+  const lastSyncedShaRef = useRef<string | null>(localStorageAdapter.loadLastSyncedSha());
+  const hasUnsyncedRef = useRef(false);
+  const isSyncingRef = useRef(false);
+  const lastPullMsRef = useRef(0);
+
+  const formatNowClock = () =>
+    new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
   const notify = useCallback((message: string, undo?: () => void) => {
     setToast({ message, undo });
@@ -99,24 +128,131 @@ export function App() {
     }, undo ? 4200 : 2400);
   }, []);
 
+  const runGithubSync = useCallback(
+    async (
+      mode: 'pull' | 'push',
+      opts?: { overrideConfig?: GithubSyncConfig; silent?: boolean }
+    ) => {
+      const cfg = opts?.overrideConfig ?? githubConfigRef.current;
+      if (!isGithubSyncConfigured(cfg)) {
+        setSyncStatus('unconfigured');
+        return;
+      }
+      if (isSyncingRef.current) return;
+
+      isSyncingRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError('');
+      if (mode === 'pull') lastPullMsRef.current = Date.now();
+
+      try {
+        const outcome = await smartSyncWithGithub(
+          cfg,
+          workspaceRef.current,
+          lastSyncedShaRef.current,
+          hasUnsyncedRef.current,
+          mode
+        );
+
+        if (outcome.sha) {
+          lastSyncedShaRef.current = outcome.sha;
+          localStorageAdapter.saveLastSyncedSha(outcome.sha);
+        }
+
+        if (outcome.action === 'pulled' && outcome.snapshot) {
+          workspaceRef.current = outcome.snapshot;
+          setWorkspace(outcome.snapshot);
+          localStorageAdapter.saveWorkspace(outcome.snapshot);
+          hasUnsyncedRef.current = false;
+          if (!opts?.silent) notify('已从私人 GitHub 仓库拉取最新数据');
+        } else if (outcome.action === 'pushed') {
+          hasUnsyncedRef.current = false;
+          if (!opts?.silent) notify('已同步至私人 GitHub 仓库');
+        } else if (!opts?.silent) {
+          notify('已是最新数据');
+        }
+
+        setSyncStatus('synced');
+        setLastSyncedAt(formatNowClock());
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'GitHub 同步失败';
+        setSyncStatus('error');
+        setSyncError(msg);
+        if (!opts?.silent) notify(msg);
+      } finally {
+        isSyncingRef.current = false;
+      }
+    },
+    [notify]
+  );
+
+  const scheduleAutoPush = useCallback(() => {
+    if (!isGithubSyncConfigured(githubConfigRef.current)) return;
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      void runGithubSync('push', { silent: true });
+    }, 1500);
+  }, [runGithubSync]);
+
   const commitWorkspace = useCallback(
     (updater: (prev: WorkspaceSnapshot) => WorkspaceSnapshot) => {
       setSaveStatus('saving');
+      hasUnsyncedRef.current = true;
       setWorkspace((prev) => {
         const next = { ...updater(prev), updatedAt: new Date().toISOString() };
+        workspaceRef.current = next;
         localStorageAdapter.saveWorkspace(next);
         return next;
       });
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => setSaveStatus('saved'), 260);
+      scheduleAutoPush();
     },
-    []
+    [scheduleAutoPush]
   );
 
   const handleUpdateAiConfig = useCallback((next: AiConfig) => {
     setAiConfig(next);
     localStorageAdapter.saveAiConfig(next);
   }, []);
+
+  const handleUpdateGithubConfig = useCallback((next: GithubSyncConfig) => {
+    setGithubConfig(next);
+    githubConfigRef.current = next;
+    localStorageAdapter.saveGithubSyncConfig(next);
+    if (!isGithubSyncConfigured(next)) {
+      setSyncStatus('unconfigured');
+      setSyncError('');
+    }
+  }, []);
+
+  // 自动拉取：启动时、切回标签/App 时、停留页面每 30 秒静默检查
+  useEffect(() => {
+    if (!isGithubSyncConfigured(githubConfig)) return;
+    void runGithubSync('pull', { silent: true });
+
+    const pullWithCooldown = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastPullMsRef.current < 3000) return;
+      void runGithubSync('pull', { silent: true });
+    };
+
+    const onVisibility = () => pullWithCooldown();
+    const onFocus = () => pullWithCooldown();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && !hasUnsyncedRef.current) {
+        void runGithubSync('pull', { silent: true });
+      }
+    }, 30000);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [githubConfig.token, githubConfig.owner, githubConfig.repo, runGithubSync]);
 
   // 全局统一手势：Mac 两指点击 / Windows 右键 + 手机长按（420ms）
   useEffect(() => {
@@ -612,38 +748,47 @@ export function App() {
     (rawText: string) => {
       try {
         const imported = parseBackupJson(rawText);
+        hasUnsyncedRef.current = true;
+        workspaceRef.current = imported;
         setWorkspace(imported);
         localStorageAdapter.saveWorkspace(imported);
         setActiveCategoryId('ALL');
         setViewArchive(false);
         setSettingsOpen(false);
+        scheduleAutoPush();
         notify(`已恢复备份（共 ${imported.boards.length} 个项目）`);
       } catch (err) {
         notify(err instanceof Error ? err.message : '导入失败');
       }
     },
-    [notify]
+    [notify, scheduleAutoPush]
   );
 
   const handleClearToEmpty = useCallback(() => {
     const empty = createEmptySnapshot();
+    hasUnsyncedRef.current = true;
+    workspaceRef.current = empty;
     setWorkspace(empty);
     localStorageAdapter.saveWorkspace(empty);
     setActiveCategoryId('ALL');
     setViewArchive(false);
     setSettingsOpen(false);
+    scheduleAutoPush();
     notify('已清空示例，可从空白开始新建你的真实项目');
-  }, [notify]);
+  }, [notify, scheduleAutoPush]);
 
   const handleResetDemo = useCallback(() => {
     const demo = createSeedSnapshot();
+    hasUnsyncedRef.current = true;
+    workspaceRef.current = demo;
     setWorkspace(demo);
     localStorageAdapter.saveWorkspace(demo);
     setActiveCategoryId('ALL');
     setViewArchive(false);
     setSettingsOpen(false);
+    scheduleAutoPush();
     notify('已恢复演示示例数据');
-  }, [notify]);
+  }, [notify, scheduleAutoPush]);
 
   const detailBoard = detailState
     ? workspace.boards.find((b) => b.id === detailState.boardId) ?? null
@@ -669,7 +814,30 @@ export function App() {
         </div>
         <div className="topbar-right">
           <span className="gesture-hint">两指点击 / 右键 / 长按任意项可唤出选择菜单</span>
-          <span className="mobile-count-badge">{activeBoardCount} 项进行中</span>
+          <button
+            type="button"
+            className={`sync-pill ${syncStatus}`}
+            title={syncError || '点击立即同步或配置私人 GitHub 同步'}
+            onClick={() => {
+              if (syncStatus === 'unconfigured' || syncStatus === 'error') {
+                setSettingsOpen(true);
+              } else {
+                void runGithubSync('pull', { silent: false });
+              }
+            }}
+          >
+            <span className="sync-pill-dot" />
+            <span>
+              {syncStatus === 'unconfigured'
+                ? '开启同步'
+                : syncStatus === 'syncing'
+                ? '同步中…'
+                : syncStatus === 'error'
+                ? '同步异常'
+                : '已同步'}
+            </span>
+          </button>
+          <span className="mobile-count-badge">{activeBoardCount} 项</span>
         </div>
       </header>
 
@@ -793,11 +961,19 @@ export function App() {
         onSetStatusOverride={handleSetStatusOverride}
       />
 
-      {/* 设置与本地备份弹窗 */}
+      {/* 设置与多端同步弹窗 */}
       {settingsOpen && (
         <SettingsModal
           aiConfig={aiConfig}
+          githubConfig={githubConfig}
+          syncStatus={syncStatus}
+          syncError={syncError}
+          lastSyncedAt={lastSyncedAt}
           onChangeAiConfig={handleUpdateAiConfig}
+          onChangeGithubConfig={handleUpdateGithubConfig}
+          onSyncNow={async (overrideCfg) => {
+            await runGithubSync('pull', { overrideConfig: overrideCfg, silent: false });
+          }}
           onExportBackup={handleExportBackup}
           onImportBackup={handleImportBackup}
           onClearAllToEmpty={handleClearToEmpty}

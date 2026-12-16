@@ -121,6 +121,56 @@ select {
   white-space: nowrap;
 }
 
+.sync-pill {
+  border: 1px solid var(--border-soft);
+  background: var(--canvas);
+  color: var(--text-2);
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.sync-pill:hover {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text-1);
+}
+.sync-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--dot-gray);
+}
+.sync-pill.synced .sync-pill-dot { background: var(--dot-green); }
+.sync-pill.syncing .sync-pill-dot { background: var(--dot-yellow); }
+.sync-pill.error .sync-pill-dot { background: var(--dot-red); }
+
+.settings-guide {
+  background: var(--canvas);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.settings-guide a {
+  color: var(--text-1);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.settings-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .btn-ghost {
   border: 1px solid var(--border);
   background: var(--surface);
