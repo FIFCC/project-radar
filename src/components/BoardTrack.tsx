@@ -312,7 +312,7 @@ export function BoardTrack({
                             const subOpen =
                               subExpandedMap[node.id] !== undefined
                                 ? subExpandedMap[node.id]
-                                : isCurrent && validSubs.length > 0;
+                                : !nodeDone && validSubs.length > 0;
 
                             return (
                               <div

@@ -1312,7 +1312,6 @@ select {
   background: var(--canvas);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
-  overflow: hidden;
   transition: border-color 0.15s;
 }
 .edit-node-group.is-trailing-blank {
@@ -2312,12 +2311,29 @@ select {
     display: inline-flex;
   }
 
+  .detail-topbar {
+    padding: 0 12px;
+  }
+  .detail-topbar-right {
+    gap: 5px;
+  }
+  .detail-topbar-right .btn-ghost {
+    padding: 4px 7px;
+    font-size: 11.5px;
+  }
+  .detail-body {
+    padding: 16px 14px 56px;
+  }
+
   .edit-node-row {
-    grid-template-columns: 22px 1fr auto;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
     gap: 6px;
+    padding: 8px;
   }
   .edit-node-row .dp-trigger.compact {
     width: auto;
+    font-size: 11.5px;
+    padding: 3px 7px;
   }
   .edit-node-row .node-followup-input {
     grid-column: 2 / 3;
@@ -2327,5 +2343,9 @@ select {
   .edit-node-row .node-row-ops {
     grid-column: 3 / 4;
     justify-content: flex-end;
+    flex-shrink: 0;
+  }
+  .edit-subnodes {
+    padding: 6px 8px 8px 20px;
   }
 }

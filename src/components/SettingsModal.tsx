@@ -242,8 +242,18 @@ export function SettingsModal({
 
           {/* 3. 本地数据备份与初始化 */}
           <div className="settings-section">
-            <div className="settings-title">本地备份与初始化</div>
+            <div className="settings-title">本地备份与版本刷新</div>
             <div className="settings-row">
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  const base = window.location.href.split('?')[0];
+                  window.location.replace(`${base}?v=${Date.now()}`);
+                }}
+              >
+                刷新到最新版（手机端推荐）
+              </button>
               <button type="button" className="btn-ghost" onClick={onExportBackup}>
                 导出 JSON 备份
               </button>
