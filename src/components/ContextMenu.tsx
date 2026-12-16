@@ -1,0 +1,353 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import type { BoardItem, Category, HealthOverride } from '../types/board';
+import { getActiveNodeIndex } from '../services/healthEngine';
+
+export type ContextTarget =
+  | { type: 'category'; catId: string; x: number; y: number }
+  | { type: 'board'; boardId: string; x: number; y: number }
+  | { type: 'node'; boardId: string; nodeId: string; x: number; y: number }
+  | { type: 'brief'; boardId: string; briefKind: 'watch' | 'sync'; x: number; y: number };
+
+interface ContextMenuProps {
+  target: ContextTarget | null;
+  categories: Category[];
+  boards: BoardItem[];
+  onClose: () => void;
+  onStartRenameCategory: (catId: string) => void;
+  onDeleteCategory: (catId: string) => void;
+  onOpenDetail: (boardId: string) => void;
+  onOpenFollowup: (boardId: string, nodeId: string, x: number, y: number) => void;
+  onStartRenameBoard: (boardId: string) => void;
+  onToggleCollapse: (boardId: string) => void;
+  onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
+  onMoveCategory: (boardId: string, catId: string) => void;
+  onCopySyncText: (boardId: string) => void;
+  onToggleArchive: (boardId: string) => void;
+  onDeleteBoard: (boardId: string) => void;
+  onToggleNodeDone: (boardId: string, nodeId: string) => void;
+  onStartRenameNode: (boardId: string, nodeId: string) => void;
+  onDeleteNode: (boardId: string, nodeId: string) => void;
+  onFocusBoard: (boardId: string) => void;
+  onClearNeedSync: (boardId: string) => void;
+}
+
+export function ContextMenu({
+  target,
+  categories,
+  boards,
+  onClose,
+  onStartRenameCategory,
+  onDeleteCategory,
+  onOpenDetail,
+  onOpenFollowup,
+  onStartRenameBoard,
+  onToggleCollapse,
+  onSetStatusOverride,
+  onMoveCategory,
+  onCopySyncText,
+  onToggleArchive,
+  onDeleteBoard,
+  onToggleNodeDone,
+  onStartRenameNode,
+  onDeleteNode,
+  onFocusBoard,
+  onClearNeedSync
+}: ContextMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
+
+  useLayoutEffect(() => {
+    if (!target || !menuRef.current) return;
+    const rect = menuRef.current.getBoundingClientRect();
+    const pad = 10;
+    let left = target.x;
+    let top = target.y;
+    if (left + rect.width > window.innerWidth - pad) {
+      left = window.innerWidth - rect.width - pad;
+    }
+    if (top + rect.height > window.innerHeight - pad) {
+      top = window.innerHeight - rect.height - pad;
+    }
+    setPos({ left: Math.max(pad, left), top: Math.max(pad, top) });
+  }, [target]);
+
+  if (!target) return null;
+
+  let content: React.ReactNode = null;
+
+  if (target.type === 'category') {
+    const cat = categories.find((c) => c.id === target.catId);
+    if (!cat) return null;
+    content = (
+      <>
+        <div className="ctx-header">分类：{cat.name}</div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onStartRenameCategory(cat.id);
+          }}
+        >
+          <span>重命名分类</span>
+        </button>
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item danger"
+          onClick={() => {
+            onClose();
+            onDeleteCategory(cat.id);
+          }}
+        >
+          <span>删除分类</span>
+        </button>
+      </>
+    );
+  } else if (target.type === 'board') {
+    const board = boards.find((b) => b.id === target.boardId);
+    if (!board) return null;
+    const activeNode = board.nodes[getActiveNodeIndex(board)];
+    const statusDefs: Array<[HealthOverride, string, string | null]> = [
+      ['auto', '自动', null],
+      ['green', '绿', 'green'],
+      ['yellow', '黄', 'yellow'],
+      ['red', '红', 'red']
+    ];
+
+    content = (
+      <>
+        <div className="ctx-header">{board.title.trim() || '新建空白项'}</div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenDetail(board.id);
+          }}
+        >
+          <span>打开详细页</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenFollowup(board.id, activeNode?.id ?? '', target.x, target.y);
+          }}
+        >
+          <span>更新当前跟进</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onStartRenameBoard(board.id);
+          }}
+        >
+          <span>重命名项目</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleCollapse(board.id);
+          }}
+        >
+          <span>{board.collapsed ? '展开此列' : '折叠此列'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onCopySyncText(board.id);
+          }}
+        >
+          <span>复制发群同步文案</span>
+        </button>
+
+        <div className="ctx-sep" />
+        <div className="ctx-sub-row">
+          <span>状态色</span>
+          <div className="status-picks">
+            {statusDefs.map(([key, label, dot]) => (
+              <button
+                key={key}
+                type="button"
+                className={`status-pick ${board.statusOverride === key ? 'active' : ''}`}
+                onClick={() => {
+                  onSetStatusOverride(board.id, key);
+                  onClose();
+                }}
+              >
+                {dot && <span className={`s-dot ${dot}`} />}
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="ctx-sub-row" style={{ paddingBottom: 2 }}>
+          <span>移动到分类</span>
+        </div>
+        <div className="ctx-cat-chips">
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`ctx-chip ${board.categoryId === cat.id ? 'active' : ''}`}
+              onClick={() => {
+                onMoveCategory(board.id, cat.id);
+                onClose();
+              }}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleArchive(board.id);
+          }}
+        >
+          <span>{board.archived ? '恢复到主看板' : '归档此项目'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item danger"
+          onClick={() => {
+            onClose();
+            onDeleteBoard(board.id);
+          }}
+        >
+          <span>删除项目</span>
+        </button>
+      </>
+    );
+  } else if (target.type === 'node') {
+    const board = boards.find((b) => b.id === target.boardId);
+    const node = board?.nodes.find((n) => n.id === target.nodeId);
+    if (!board || !node) return null;
+
+    content = (
+      <>
+        <div className="ctx-header">节点：{node.name || '未命名节点'}</div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleNodeDone(board.id, node.id);
+          }}
+        >
+          <span>{node.done ? '取消完成标记' : '标记为已完成'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenFollowup(board.id, node.id, target.x, target.y);
+          }}
+        >
+          <span>更新此节点跟进</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onStartRenameNode(board.id, node.id);
+          }}
+        >
+          <span>重命名节点</span>
+        </button>
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item danger"
+          onClick={() => {
+            onClose();
+            onDeleteNode(board.id, node.id);
+          }}
+        >
+          <span>删除此节点</span>
+        </button>
+      </>
+    );
+  } else if (target.type === 'brief') {
+    const board = boards.find((b) => b.id === target.boardId);
+    if (!board) return null;
+    const activeNode = board.nodes[getActiveNodeIndex(board)];
+
+    content = (
+      <>
+        <div className="ctx-header">{board.title}</div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onFocusBoard(board.id);
+          }}
+        >
+          <span>定位并展开</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenDetail(board.id);
+          }}
+        >
+          <span>打开详细页</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenFollowup(board.id, activeNode?.id ?? '', target.x, target.y);
+          }}
+        >
+          <span>更新跟进状态</span>
+        </button>
+        {target.briefKind === 'sync' && (
+          <>
+            <div className="ctx-sep" />
+            <button
+              type="button"
+              className="ctx-item"
+              onClick={() => {
+                onClose();
+                onClearNeedSync(board.id);
+              }}
+            >
+              <span>标记为已同步（移出）</span>
+            </button>
+          </>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div
+      ref={menuRef}
+      className="ctx-menu"
+      style={{ left: pos.left, top: pos.top }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {content}
+    </div>
+  );
+}

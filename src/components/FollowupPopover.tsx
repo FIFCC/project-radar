@@ -1,0 +1,131 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { BoardItem, HealthOverride } from '../types/board';
+
+export interface FollowupPopoverTarget {
+  boardId: string;
+  nodeId: string;
+  x: number;
+  y: number;
+}
+
+interface FollowupPopoverProps {
+  target: FollowupPopoverTarget | null;
+  boards: BoardItem[];
+  onClose: () => void;
+  onUpdateFollowup: (boardId: string, nodeId: string, value: string) => void;
+  onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
+}
+
+const PRESETS = [
+  '等客户反馈',
+  '等客户法务',
+  '等老板审批',
+  '等研发排期',
+  '等财务处理',
+  '内部推进中'
+];
+
+export function FollowupPopover({
+  target,
+  boards,
+  onClose,
+  onUpdateFollowup,
+  onSetStatusOverride
+}: FollowupPopoverProps) {
+  const popRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
+
+  const board = target ? boards.find((b) => b.id === target.boardId) : undefined;
+  const node = board && target ? board.nodes.find((n) => n.id === target.nodeId) ?? board.nodes[0] : undefined;
+
+  useLayoutEffect(() => {
+    if (!target || !popRef.current) return;
+    const rect = popRef.current.getBoundingClientRect();
+    const pad = 12;
+    let left = target.x;
+    let top = target.y;
+    if (left + rect.width > window.innerWidth - pad) {
+      left = window.innerWidth - rect.width - pad;
+    }
+    if (top + rect.height > window.innerHeight - pad) {
+      top = window.innerHeight - rect.height - pad;
+    }
+    setPos({ left: Math.max(pad, left), top: Math.max(pad, top) });
+  }, [target]);
+
+  useEffect(() => {
+    if (target) {
+      setTimeout(() => inputRef.current?.focus(), 30);
+    }
+  }, [target]);
+
+  if (!target || !board) return null;
+
+  const activeNodeId = node?.id ?? '';
+  const currentVal = node?.followup ?? '';
+
+  const statusDefs: Array<[HealthOverride, string, string | null]> = [
+    ['auto', '自动', null],
+    ['green', '绿', 'green'],
+    ['yellow', '黄', 'yellow'],
+    ['red', '红', 'red']
+  ];
+
+  return (
+    <div
+      ref={popRef}
+      className="popover"
+      style={{ left: pos.left, top: pos.top }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="pop-head">
+        <span>更新跟进 · {board.title.trim() || '未命名'}</span>
+        <button type="button" className="icon-btn" onClick={onClose}>
+          ×
+        </button>
+      </div>
+
+      <input
+        ref={inputRef}
+        className="pop-input"
+        placeholder="输入等待对象或最新进展（实时自动保存）…"
+        value={currentVal}
+        onChange={(e) => onUpdateFollowup(board.id, activeNodeId, e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === 'Escape') onClose();
+        }}
+      />
+
+      <div className="pop-presets">
+        {PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className="preset-chip"
+            onClick={() => onUpdateFollowup(board.id, activeNodeId, preset)}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+
+      <div className="pop-status-row">
+        <span>状态色</span>
+        <div className="status-picks">
+          {statusDefs.map(([key, label, dot]) => (
+            <button
+              key={key}
+              type="button"
+              className={`status-pick ${board.statusOverride === key ? 'active' : ''}`}
+              onClick={() => onSetStatusOverride(board.id, key)}
+            >
+              {dot && <span className={`s-dot ${dot}`} />}
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,394 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { BoardItem, Category } from '../types/board';
+import {
+  evaluateBoardHealth,
+  formatDateRange,
+  formatShortDate,
+  getActiveNodeIndex,
+  getCurrentFollowup,
+  isBlankBoard
+} from '../services/healthEngine';
+
+interface BoardTrackProps {
+  boards: BoardItem[];
+  categories: Category[];
+  viewArchive: boolean;
+  enteringBoardId: string | null;
+  highlightBoardId: string | null;
+  renamingBoardId: string | null;
+  renamingNode: { boardId: string; nodeId: string } | null;
+  flipTrigger: number;
+  onOpenDetail: (boardId: string) => void;
+  onToggleCollapse: (boardId: string) => void;
+  onToggleNodeDone: (boardId: string, nodeId: string) => void;
+  onOpenFollowupPopover: (boardId: string, nodeId: string, x: number, y: number) => void;
+  onCommitRenameBoard: (boardId: string, name: string) => void;
+  onCancelRenameBoard: () => void;
+  onCommitRenameNode: (boardId: string, nodeId: string, name: string) => void;
+  onCancelRenameNode: () => void;
+}
+
+export function BoardTrack({
+  boards,
+  categories,
+  viewArchive,
+  enteringBoardId,
+  highlightBoardId,
+  renamingBoardId,
+  renamingNode,
+  flipTrigger,
+  onOpenDetail,
+  onToggleCollapse,
+  onToggleNodeDone,
+  onOpenFollowupPopover,
+  onCommitRenameBoard,
+  onCancelRenameBoard,
+  onCommitRenameNode,
+  onCancelRenameNode
+}: BoardTrackProps) {
+  const trackWrapRef = useRef<HTMLDivElement>(null);
+  const columnsRef = useRef<HTMLDivElement>(null);
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+
+  const [boardNameDraft, setBoardNameDraft] = useState('');
+  const [nodeNameDraft, setNodeNameDraft] = useState('');
+  const boardRenameRef = useRef<HTMLInputElement>(null);
+  const nodeRenameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (renamingBoardId) {
+      const target = boards.find((b) => b.id === renamingBoardId);
+      setBoardNameDraft(target?.title ?? '');
+      setTimeout(() => {
+        boardRenameRef.current?.focus();
+        boardRenameRef.current?.select();
+      }, 20);
+    }
+  }, [renamingBoardId, boards]);
+
+  useEffect(() => {
+    if (renamingNode) {
+      const board = boards.find((b) => b.id === renamingNode.boardId);
+      const node = board?.nodes.find((n) => n.id === renamingNode.nodeId);
+      setNodeNameDraft(node?.name ?? '');
+      setTimeout(() => {
+        nodeRenameRef.current?.focus();
+        nodeRenameRef.current?.select();
+      }, 20);
+    }
+  }, [renamingNode, boards]);
+
+  // FLIP 平移挪动动画：新建插入最左(或手机最上)时，旧列平滑向后移位
+  useLayoutEffect(() => {
+    const container = columnsRef.current;
+    if (!container) return;
+
+    const prevRects = prevRectsRef.current;
+    if (flipTrigger > 0 && prevRects.size > 0) {
+      const nodes = container.querySelectorAll<HTMLElement>('.board-col');
+      nodes.forEach((el) => {
+        const id = el.dataset.boardId;
+        if (!id || id === enteringBoardId) return;
+        const oldRect = prevRects.get(id);
+        if (!oldRect) return;
+        const newRect = el.getBoundingClientRect();
+        const dx = oldRect.left - newRect.left;
+        const dy = oldRect.top - newRect.top;
+        if (dx !== 0 || dy !== 0) {
+          el.style.transition = 'none';
+          el.style.transform = `translate(${dx}px, ${dy}px)`;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              el.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)';
+              el.style.transform = '';
+            });
+          });
+        }
+      });
+    }
+
+    // 记录本次渲染后的位置，供下一次平滑位移动画使用
+    const nextRects = new Map<string, DOMRect>();
+    container.querySelectorAll<HTMLElement>('.board-col').forEach((el) => {
+      if (el.dataset.boardId) {
+        nextRects.set(el.dataset.boardId, el.getBoundingClientRect());
+      }
+    });
+    prevRectsRef.current = nextRects;
+  }, [boards, flipTrigger, enteringBoardId]);
+
+  useEffect(() => {
+    if (enteringBoardId && trackWrapRef.current) {
+      trackWrapRef.current.scrollLeft = 0;
+      trackWrapRef.current.scrollTop = 0;
+    }
+  }, [enteringBoardId]);
+
+  useEffect(() => {
+    if (!highlightBoardId || !columnsRef.current) return;
+    const el = columnsRef.current.querySelector<HTMLElement>(`[data-board-id="${highlightBoardId}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [highlightBoardId]);
+
+  const getCategoryName = (catId: string) =>
+    categories.find((c) => c.id === catId)?.name ?? '未分类';
+
+  return (
+    <main className="board-track-wrap" ref={trackWrapRef}>
+      <div className="timeline-axis-bar">
+        <span>{viewArchive ? '已归档记录' : '← 最新新建'}</span>
+        <span>{viewArchive ? '右键 / 长按列可恢复至主看板' : '较早项目 →'}</span>
+      </div>
+
+      <div className="board-columns" ref={columnsRef}>
+        {boards.length === 0 ? (
+          <div className="empty-board-hint">
+            {viewArchive ? '暂无已归档项目' : '当前分类暂无项目，点击「+ 新建」开始记录'}
+          </div>
+        ) : (
+          boards.map((board) => {
+            const blank = isBlankBoard(board);
+            const health = evaluateBoardHealth(board);
+            const displayTitle = board.title.trim() || '新建空白项';
+            const activeIdx = getActiveNodeIndex(board);
+            const activeNode = board.nodes[activeIdx];
+            const curFollowup = getCurrentFollowup(board);
+            const visibleNodes = board.nodes.filter((n) => n.name.trim().length > 0);
+
+            return (
+              <div
+                key={board.id}
+                className={[
+                  'board-col',
+                  board.collapsed ? 'collapsed' : '',
+                  blank ? 'is-draft' : '',
+                  enteringBoardId === board.id ? 'entering' : '',
+                  highlightBoardId === board.id ? 'highlight' : ''
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                data-ctx="board"
+                data-board-id={board.id}
+              >
+                {/* Mac 折叠窄竖条：不展开即可直接更新跟进 */}
+                <div className="col-collapsed-view">
+                  <div
+                    className="collapsed-expand-area"
+                    onClick={() => onToggleCollapse(board.id)}
+                    title={`点击展开「${displayTitle}」· ${health.reason}`}
+                  >
+                    <span className={`s-dot ${blank ? 'gray' : health.level}`} />
+                    <span className="vertical-title">{displayTitle}</span>
+                    <span className="collapsed-pct">{health.progress}%</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="collapsed-followup-btn"
+                    title={`不展开直接更新跟进：${curFollowup}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      onOpenFollowupPopover(
+                        board.id,
+                        activeNode?.id ?? '',
+                        rect.right + 8,
+                        rect.top - 30
+                      );
+                    }}
+                  >
+                    <span className="cf-label">跟进 ✎</span>
+                    <span className="cf-val">{curFollowup}</span>
+                  </button>
+                </div>
+
+                {/* 展开态（及 iPhone 折叠单行态） */}
+                <div className="col-expanded-view">
+                  <div className="col-header">
+                    <div className="col-header-top">
+                      {renamingBoardId === board.id ? (
+                        <input
+                          ref={boardRenameRef}
+                          className="inline-rename-input"
+                          value={boardNameDraft}
+                          onChange={(e) => setBoardNameDraft(e.target.value)}
+                          onBlur={() => onCommitRenameBoard(board.id, boardNameDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') onCommitRenameBoard(board.id, boardNameDraft);
+                            if (e.key === 'Escape') onCancelRenameBoard();
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="col-title-btn"
+                          title={`打开详细页 · ${health.reason}`}
+                          onClick={() => onOpenDetail(board.id)}
+                        >
+                          <span className={`s-dot ${blank ? 'gray' : health.level}`} />
+                          <span>{displayTitle}</span>
+                        </button>
+                      )}
+                      <div className="col-tools">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          title={board.collapsed ? '展开' : '折叠收起'}
+                          onClick={() => onToggleCollapse(board.id)}
+                        >
+                          {board.collapsed ? '⤢' : '⤡'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="col-sub">
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <span className="cat-tag">{getCategoryName(board.categoryId)}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {formatDateRange(board.startDate, board.ddlDate)}
+                        </span>
+                      </span>
+                      <span style={{ flexShrink: 0 }}>
+                        {visibleNodes.length ? `${health.progress}%` : '空白'}
+                      </span>
+                    </div>
+
+                    <div className="thin-progress">
+                      <div className="thin-progress-bar" style={{ width: `${health.progress}%` }} />
+                    </div>
+
+                    {/* iPhone 折叠态直接更新跟进 */}
+                    <div className="mobile-collapsed-followup">
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        当前跟进：<strong>{curFollowup}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="followup-edit-link"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          onOpenFollowupPopover(
+                            board.id,
+                            activeNode?.id ?? '',
+                            rect.left - 180,
+                            rect.bottom + 6
+                          );
+                        }}
+                      >
+                        更新跟进
+                      </button>
+                    </div>
+                  </div>
+
+                  {blank ? (
+                    <div className="draft-placeholder" onClick={() => onOpenDetail(board.id)}>
+                      <div>空白新建列</div>
+                      <div>点击进入详细页补充时间节点、交付内容与注意事项</div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="col-body">
+                        {visibleNodes.length === 0 ? (
+                          <div className="draft-placeholder" onClick={() => onOpenDetail(board.id)}>
+                            点击进入详细页添加时间节点
+                          </div>
+                        ) : (
+                          visibleNodes.map((node) => {
+                            const isCurrent = activeNode?.id === node.id && !node.done;
+                            const isRenamingThis =
+                              renamingNode?.boardId === board.id && renamingNode?.nodeId === node.id;
+
+                            return (
+                              <div
+                                key={node.id}
+                                className={`node-card ${node.done ? 'done' : isCurrent ? 'active' : ''}`}
+                                data-ctx="node"
+                                data-board-id={board.id}
+                                data-node-id={node.id}
+                              >
+                                {isRenamingThis ? (
+                                  <input
+                                    ref={nodeRenameRef}
+                                    className="inline-rename-input"
+                                    value={nodeNameDraft}
+                                    onChange={(e) => setNodeNameDraft(e.target.value)}
+                                    onBlur={() => onCommitRenameNode(board.id, node.id, nodeNameDraft)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter')
+                                        onCommitRenameNode(board.id, node.id, nodeNameDraft);
+                                      if (e.key === 'Escape') onCancelRenameNode();
+                                    }}
+                                  />
+                                ) : (
+                                  <>
+                                    <div
+                                      className="node-top"
+                                      onClick={() => onToggleNodeDone(board.id, node.id)}
+                                    >
+                                      <div className="node-name">
+                                        <span style={{ color: node.done ? '#8c959f' : '#59636e' }}>
+                                          {node.done ? '✓' : '○'}
+                                        </span>
+                                        <span>{node.name}</span>
+                                      </div>
+                                      <span className="node-time">{formatShortDate(node.dueDate)}</span>
+                                    </div>
+
+                                    {!node.done && (isCurrent || node.followup.trim()) && (
+                                      <div className="node-followup-row">
+                                        <span
+                                          style={{
+                                            overflow: 'hidden',
+                                            textOverflow: 'ellipsis',
+                                            whiteSpace: 'nowrap'
+                                          }}
+                                        >
+                                          {node.followup.trim()
+                                            ? `跟进：${node.followup}`
+                                            : '暂无跟进说明'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="followup-edit-link"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            onOpenFollowupPopover(
+                                              board.id,
+                                              node.id,
+                                              rect.right + 8,
+                                              rect.top - 24
+                                            );
+                                          }}
+                                        >
+                                          更新跟进
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      <div className="col-footer" onClick={() => onOpenDetail(board.id)}>
+                        <span className="col-footer-text">
+                          {board.deliverables.replace(/\n/g, ' · ') ||
+                            board.notes ||
+                            '点击补充交付内容与注意事项'}
+                        </span>
+                        <span style={{ color: '#8c959f', flexShrink: 0 }}>详情 →</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </main>
+  );
+}

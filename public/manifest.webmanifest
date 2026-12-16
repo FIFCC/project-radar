@@ -1,0 +1,17 @@
+{
+  "name": "项目态势看板",
+  "short_name": "态势看板",
+  "description": "极简低饱和项目进度跟踪与团队信息同步看板",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fa",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
