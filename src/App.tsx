@@ -939,7 +939,7 @@ export function App() {
       {/* 极简顶栏 */}
       <header className="app-topbar">
         <div className="brand">
-          <span>项目态势看板</span>
+          <span>flos</span>
         </div>
         <div className="topbar-right">
           <button

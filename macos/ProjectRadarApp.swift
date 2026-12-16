@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             backing: .buffered,
             defer: false
         )
-        window.title = "项目态势看板"
+        window.title = "flos"
         window.minSize = NSSize(width: 780, height: 520)
         window.delegate = self
         window.isReleasedWhenClosed = false
@@ -90,24 +90,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private func setupStatusBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            if let img = NSImage(systemSymbolName: "rectangle.split.3x1", accessibilityDescription: "项目态势看板") {
+            if let img = NSImage(systemSymbolName: "camera.macro", accessibilityDescription: "flos")
+                ?? NSImage(systemSymbolName: "leaf", accessibilityDescription: "flos") {
                 img.isTemplate = true
                 button.image = img
             } else {
-                button.title = "板"
+                button.title = "✿"
             }
-            button.toolTip = "项目态势看板（左键显隐 / 右键菜单）"
+            button.toolTip = "flos（左键显隐 / 右键菜单）"
             button.target = self
             button.action = #selector(handleStatusBarClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         statusMenu = NSMenu()
-        statusMenu.addItem(NSMenuItem(title: "显示 / 隐藏看板", action: #selector(toggleWindow), keyEquivalent: ""))
+        statusMenu.addItem(NSMenuItem(title: "显示 / 隐藏 flos", action: #selector(toggleWindow), keyEquivalent: ""))
         statusMenu.addItem(NSMenuItem(title: "刷新页面", action: #selector(reloadPage), keyEquivalent: "r"))
         statusMenu.addItem(NSMenuItem(title: "在浏览器中打开", action: #selector(openInBrowser), keyEquivalent: ""))
         statusMenu.addItem(.separator())
-        statusMenu.addItem(NSMenuItem(title: "退出项目态势看板", action: #selector(quitApp), keyEquivalent: "q"))
+        statusMenu.addItem(NSMenuItem(title: "退出 flos", action: #selector(quitApp), keyEquivalent: "q"))
         statusMenu.items.forEach { $0.target = self }
     }
 
@@ -118,12 +119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "隐藏项目态势看板", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: "隐藏 flos", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         let hideOthers = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(hideOthers)
         appMenu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "退出项目态势看板", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 flos", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu

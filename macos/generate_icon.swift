@@ -3,7 +3,17 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-func renderPng(size: Int) -> Data {
+let args = CommandLine.arguments
+let srcPath = args.count > 1 ? args[1] : "icon_source.jpg"
+let outPath = args.count > 2 ? args[2] : "AppIcon.icns"
+
+guard let srcProvider = CGDataProvider(url: URL(fileURLWithPath: srcPath) as CFURL),
+      let srcImgSource = CGImageSourceCreateWithDataProvider(srcProvider, nil),
+      let srcImage = CGImageSourceCreateImageAtIndex(srcImgSource, 0, nil) else {
+    fatalError("Failed to load source icon image at \(srcPath)")
+}
+
+func renderMacIconPng(size: Int) -> Data {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
@@ -17,24 +27,36 @@ func renderPng(size: Int) -> Data {
         fatalError("Failed to create CGContext")
     }
 
-    let s = CGFloat(size) / 1024.0
-    ctx.scaleBy(x: s, y: s)
+    ctx.interpolationQuality = .high
+    let fSize = CGFloat(size)
+    ctx.clear(CGRect(x: 0, y: 0, width: fSize, height: fSize))
 
-    func fillRoundedRect(_ rect: CGRect, radius: CGFloat, r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
-        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        ctx.setFillColor(red: r, green: g, blue: b, alpha: a)
-        ctx.addPath(path)
-        ctx.fillPath()
-    }
+    // 标准 macOS Big Sur+ 应用图标安全留边 (~8.2%) 与圆角
+    let inset = fSize * 0.082
+    let cardRect = CGRect(x: inset, y: inset, width: fSize - inset * 2, height: fSize - inset * 2)
+    let corner = cardRect.width * 0.225
+    let clipPath = CGPath(roundedRect: cardRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
 
-    ctx.clear(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-    fillRoundedRect(CGRect(x: 84, y: 84, width: 856, height: 856), radius: 196, r: 0.122, g: 0.137, b: 0.157, a: 1.0)
-    fillRoundedRect(CGRect(x: 240, y: 240, width: 152, height: 500), radius: 36, r: 1, g: 1, b: 1, a: 0.95)
-    fillRoundedRect(CGRect(x: 436, y: 380, width: 152, height: 360), radius: 36, r: 1, g: 1, b: 1, a: 0.72)
-    fillRoundedRect(CGRect(x: 632, y: 492, width: 152, height: 248), radius: 36, r: 1, g: 1, b: 1, a: 0.46)
+    // 极轻柔和阴影（让浅色水彩图标在浅色 Dock 上也有立体边界）
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -fSize * 0.012), blur: fSize * 0.028, color: CGColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 0.22))
+    ctx.setFillColor(red: 0.98, green: 0.98, blue: 0.96, alpha: 1.0)
+    ctx.addPath(clipPath)
+    ctx.fillPath()
+    ctx.restoreGState()
 
-    ctx.setFillColor(red: 0.357, green: 0.604, blue: 0.471, alpha: 1.0)
-    ctx.fillEllipse(in: CGRect(x: 642, y: 256, width: 132, height: 132))
+    // 裁切并绘制高清百合水彩图
+    ctx.saveGState()
+    ctx.addPath(clipPath)
+    ctx.clip()
+    ctx.draw(srcImage, in: cardRect)
+    ctx.restoreGState()
+
+    // 极细微边线增强清晰度
+    ctx.setStrokeColor(red: 0.12, green: 0.14, blue: 0.16, alpha: 0.09)
+    ctx.setLineWidth(max(1.0, fSize * 0.004))
+    ctx.addPath(clipPath)
+    ctx.strokePath()
 
     guard let cgImage = ctx.makeImage() else { fatalError("Failed to make CGImage") }
     let data = NSMutableData()
@@ -51,7 +73,6 @@ func appendUInt32BE(_ data: inout Data, _ val: UInt32) {
     withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
 }
 
-// 标准 macOS .icns 现代 PNG chunk 封装（icp4/icp5/ic07/ic08/ic09/ic10/ic11/ic12/ic13/ic14）
 let entries: [(String, Int)] = [
     ("icp4", 16),
     ("icp5", 32),
@@ -68,7 +89,7 @@ let entries: [(String, Int)] = [
 
 var body = Data()
 for (fourCC, sz) in entries {
-    let png = renderPng(size: sz)
+    let png = renderMacIconPng(size: sz)
     body.append(contentsOf: fourCC.utf8)
     appendUInt32BE(&body, UInt32(8 + png.count))
     body.append(png)
@@ -79,5 +100,4 @@ icns.append(contentsOf: "icns".utf8)
 appendUInt32BE(&icns, UInt32(8 + body.count))
 icns.append(body)
 
-let outPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "AppIcon.icns"
 try icns.write(to: URL(fileURLWithPath: outPath))

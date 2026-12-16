@@ -1,16 +1,22 @@
 {
-  "name": "项目态势看板",
-  "short_name": "态势看板",
-  "description": "极简低饱和项目进度跟踪与团队信息同步看板",
+  "name": "flos",
+  "short_name": "flos",
+  "description": "flos · 极简项目进度与信息同步看板",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f6f8fa",
   "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
