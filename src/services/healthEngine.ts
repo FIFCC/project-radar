@@ -63,8 +63,8 @@ export function formatDateRange(startDate: string, ddlDate: string): string {
   const e = formatShortDate(ddlDate);
   if (s && e) return `${s} → ${e}`;
   if (e) return `截止 ${e}`;
-  if (s) return `${s} 起`;
-  return '待填时间';
+  if (s) return `${s} 起 · 无固定DDL`;
+  return '无固定DDL';
 }
 
 export function evaluateBoardHealth(board: BoardItem, now = new Date()): HealthEvaluation {

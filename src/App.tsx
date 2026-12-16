@@ -794,11 +794,6 @@ export function App() {
     ? workspace.boards.find((b) => b.id === detailState.boardId) ?? null
     : null;
 
-  const activeCategoryName =
-    activeCategoryId === 'ALL'
-      ? '全部进行中'
-      : workspace.categories.find((c) => c.id === activeCategoryId)?.name ?? '全部进行中';
-
   const collapsedCount = visibleBoards.filter((b) => b.collapsed).length;
   const anyExpanded = visibleBoards.some((b) => !b.collapsed);
 
@@ -808,12 +803,8 @@ export function App() {
       <header className="app-topbar">
         <div className="brand">
           <span>项目态势看板</span>
-          <span className="brand-sub">
-            {viewArchive ? '已归档项目 · 右键/长按可恢复' : `${activeCategoryName} · 最新在左`}
-          </span>
         </div>
         <div className="topbar-right">
-          <span className="gesture-hint">两指点击 / 右键 / 长按任意项可唤出选择菜单</span>
           <button
             type="button"
             className={`sync-pill ${syncStatus}`}

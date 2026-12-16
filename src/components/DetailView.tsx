@@ -3,6 +3,7 @@ import type { AiConfig, BoardItem, Category, HealthOverride, ProjectNode } from 
 import { evaluateBoardHealth } from '../services/healthEngine';
 import { parseTextWithAi } from '../services/aiService';
 import { createId } from '../services/storage';
+import { DatePickerField } from './DatePickerField';
 
 interface DetailViewProps {
   board: BoardItem;
@@ -236,23 +237,21 @@ export function DetailView({
               </select>
             </label>
 
-            <label className="meta-field">
-              <span>开始</span>
-              <input
-                type="date"
-                value={board.startDate}
-                onChange={(e) => updateField('startDate', e.target.value)}
-              />
-            </label>
+            <DatePickerField
+              mode="start"
+              label="开始"
+              emptyText="已在进行中"
+              value={board.startDate}
+              onChange={(ymd) => updateField('startDate', ymd)}
+            />
 
-            <label className="meta-field">
-              <span>总 DDL</span>
-              <input
-                type="date"
-                value={board.ddlDate}
-                onChange={(e) => updateField('ddlDate', e.target.value)}
-              />
-            </label>
+            <DatePickerField
+              mode="ddl"
+              label="总 DDL"
+              emptyText="无固定 DDL"
+              value={board.ddlDate}
+              onChange={(ymd) => updateField('ddlDate', ymd)}
+            />
 
             <label className="meta-field">
               <span>状态色</span>
@@ -260,7 +259,9 @@ export function DetailView({
                 value={board.statusOverride}
                 onChange={(e) => updateField('statusOverride', e.target.value as HealthOverride)}
               >
-                <option value="auto">自动（按 DDL 与进度）</option>
+                <option value="auto">
+                  {board.ddlDate ? '自动（按 DDL 与进度）' : '自动（按跟进活跃度）'}
+                </option>
                 <option value="green">手动 · 绿（从容）</option>
                 <option value="yellow">手动 · 黄（需盯）</option>
                 <option value="red">手动 · 红（紧迫）</option>
@@ -310,10 +311,12 @@ export function DetailView({
                     value={node.name}
                     onChange={(e) => updateNode(node.id, { name: e.target.value })}
                   />
-                  <input
-                    type="date"
+                  <DatePickerField
+                    mode="node"
+                    compact
+                    emptyText="选时间"
                     value={/^\d{4}-\d{2}-\d{2}$/.test(node.dueDate) ? node.dueDate : ''}
-                    onChange={(e) => updateNode(node.id, { dueDate: e.target.value })}
+                    onChange={(ymd) => updateNode(node.id, { dueDate: ymd })}
                   />
                   <input
                     className="node-followup-input"

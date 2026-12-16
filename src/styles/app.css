@@ -1309,13 +1309,210 @@ select {
 }
 .edit-node-row {
   display: grid;
-  grid-template-columns: 22px 1fr 124px 136px 26px;
+  grid-template-columns: 22px 1fr 112px 144px 26px;
   gap: 8px;
   align-items: center;
   background: var(--canvas);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   padding: 6px 10px;
+}
+
+/* ===== 自定义大尺寸极简日期选择器 ===== */
+.dp-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--canvas);
+  border: 1px solid var(--border-soft);
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text-1);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  white-space: nowrap;
+}
+.dp-trigger:hover {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.dp-trigger.compact {
+  padding: 4px 8px;
+  justify-content: center;
+  background: var(--surface);
+  width: 100%;
+}
+.dp-trigger-label {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.dp-trigger-val {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.dp-trigger.is-empty .dp-trigger-val {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.dp-clear-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 1;
+}
+.dp-clear-x:hover {
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+
+.dp-portal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dp-panel {
+  width: 332px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgba(31, 35, 40, 0.16);
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: ctxIn 0.12s ease;
+}
+
+.dp-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.dp-preset-chip {
+  border: 1px solid var(--border-soft);
+  background: var(--canvas);
+  color: var(--text-2);
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.dp-preset-chip:hover {
+  border-color: var(--border);
+  color: var(--text-1);
+  background: var(--surface-hover);
+}
+.dp-preset-chip.active {
+  background: var(--text-1);
+  color: #ffffff;
+  border-color: var(--text-1);
+}
+
+.dp-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.dp-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dp-nav-btn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-soft);
+  background: var(--canvas);
+  color: var(--text-1);
+  border-radius: 7px;
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dp-nav-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.dp-month-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.dp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.dp-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.dp-day-cell {
+  height: 38px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-1);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.dp-day-cell:hover {
+  background: var(--surface-hover);
+}
+.dp-day-cell.outside {
+  color: #c2c8d0;
+}
+.dp-day-cell.today {
+  border-color: var(--border);
+  font-weight: 600;
+}
+.dp-day-cell.selected {
+  background: var(--text-1);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .dp-portal-layer {
+    background: rgba(31, 35, 40, 0.36);
+  }
+  .dp-panel {
+    width: 344px;
+  }
+  .dp-day-cell {
+    height: 42px;
+    font-size: 14px;
+  }
 }
 .edit-node-row input {
   border: none;

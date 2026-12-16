@@ -22,3 +22,9 @@ npm run dev
 1. 在 GitHub 新建仓库并推送本项目代码到 `main` 分支。
 2. 打开仓库 `Settings → Pages`，将 `Source` 选为 **GitHub Actions**。
 3. 等待约 1 分钟构建完成后，即可获得免费在线访问网址。
+
+## Mac 原生轻量桌面版（点红叉自动隐藏不退出）
+本项目内置 `macos/` 原生 Swift + WebKit 外壳：
+- 点左上角红叉 `×` 自动隐藏到后台，不退出软件；点程序坞图标秒开。
+- 顶部菜单栏常驻极简图标，左键显隐、右键菜单可刷新/退出。
+- 运行 `bash macos/build_macos_app.sh` 即可在本机重新编译 `macos/build/项目态势看板.app`。
