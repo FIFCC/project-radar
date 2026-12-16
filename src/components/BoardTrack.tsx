@@ -3,10 +3,13 @@ import type { BoardItem, Category } from '../types/board';
 import {
   evaluateBoardHealth,
   formatDateRange,
+  formatRecurrenceLabel,
   formatShortDate,
   getActiveNodeIndex,
   getCurrentFollowup,
-  isBlankBoard
+  getValidSubNodes,
+  isBlankBoard,
+  isNodeCompleted
 } from '../services/healthEngine';
 
 interface BoardTrackProps {
@@ -21,6 +24,8 @@ interface BoardTrackProps {
   onOpenDetail: (boardId: string) => void;
   onToggleCollapse: (boardId: string) => void;
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
+  onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
+  onAdvanceCycle: (boardId: string) => void;
   onOpenFollowupPopover: (boardId: string, nodeId: string, x: number, y: number) => void;
   onCommitRenameBoard: (boardId: string, name: string) => void;
   onCancelRenameBoard: () => void;
@@ -40,6 +45,8 @@ export function BoardTrack({
   onOpenDetail,
   onToggleCollapse,
   onToggleNodeDone,
+  onToggleSubNodeDone,
+  onAdvanceCycle,
   onOpenFollowupPopover,
   onCommitRenameBoard,
   onCancelRenameBoard,
@@ -52,6 +59,7 @@ export function BoardTrack({
 
   const [boardNameDraft, setBoardNameDraft] = useState('');
   const [nodeNameDraft, setNodeNameDraft] = useState('');
+  const [subExpandedMap, setSubExpandedMap] = useState<Record<string, boolean>>({});
   const boardRenameRef = useRef<HTMLInputElement>(null);
   const nodeRenameRef = useRef<HTMLInputElement>(null);
 
@@ -154,6 +162,7 @@ export function BoardTrack({
             const activeNode = board.nodes[activeIdx];
             const curFollowup = getCurrentFollowup(board);
             const visibleNodes = board.nodes.filter((n) => n.name.trim().length > 0);
+            const recLabel = formatRecurrenceLabel(board.recurrence);
 
             return (
               <div
@@ -241,10 +250,10 @@ export function BoardTrack({
                     </div>
 
                     <div className="col-sub">
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
                         <span className="cat-tag">{getCategoryName(board.categoryId)}</span>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {formatDateRange(board.startDate, board.ddlDate)}
+                          {formatDateRange(board.startDate, board.ddlDate, board.recurrence)}
                         </span>
                       </span>
                       <span style={{ flexShrink: 0 }}>
@@ -294,14 +303,21 @@ export function BoardTrack({
                           </div>
                         ) : (
                           visibleNodes.map((node) => {
-                            const isCurrent = activeNode?.id === node.id && !node.done;
+                            const nodeDone = isNodeCompleted(node);
+                            const isCurrent = activeNode?.id === node.id && !nodeDone;
                             const isRenamingThis =
                               renamingNode?.boardId === board.id && renamingNode?.nodeId === node.id;
+                            const validSubs = getValidSubNodes(node);
+                            const subDoneCount = validSubs.filter((s) => s.done).length;
+                            const subOpen =
+                              subExpandedMap[node.id] !== undefined
+                                ? subExpandedMap[node.id]
+                                : isCurrent && validSubs.length > 0;
 
                             return (
                               <div
                                 key={node.id}
-                                className={`node-card ${node.done ? 'done' : isCurrent ? 'active' : ''}`}
+                                className={`node-card ${nodeDone ? 'done' : isCurrent ? 'active' : ''}`}
                                 data-ctx="node"
                                 data-board-id={board.id}
                                 data-node-id={node.id}
@@ -326,15 +342,56 @@ export function BoardTrack({
                                       onClick={() => onToggleNodeDone(board.id, node.id)}
                                     >
                                       <div className="node-name">
-                                        <span style={{ color: node.done ? '#8c959f' : '#59636e' }}>
-                                          {node.done ? '✓' : '○'}
+                                        <span style={{ color: nodeDone ? '#8c959f' : '#59636e' }}>
+                                          {nodeDone ? '✓' : '○'}
                                         </span>
                                         <span>{node.name}</span>
                                       </div>
                                       <span className="node-time">{formatShortDate(node.dueDate)}</span>
                                     </div>
 
-                                    {!node.done && (isCurrent || node.followup.trim()) && (
+                                    {validSubs.length > 0 && (
+                                      <div className="board-sub-block">
+                                        <button
+                                          type="button"
+                                          className="board-sub-toggle"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSubExpandedMap((prev) => ({
+                                              ...prev,
+                                              [node.id]: !subOpen
+                                            }));
+                                          }}
+                                        >
+                                          <span>
+                                            小交付 {subDoneCount}/{validSubs.length}
+                                          </span>
+                                          <span>{subOpen ? '▴' : '▾'}</span>
+                                        </button>
+
+                                        {subOpen && (
+                                          <div className="board-sub-list">
+                                            {validSubs.map((sub) => (
+                                              <div
+                                                key={sub.id}
+                                                className={`board-sub-item ${sub.done ? 'done' : ''}`}
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  onToggleSubNodeDone(board.id, node.id, sub.id);
+                                                }}
+                                              >
+                                                <span className="board-sub-check">
+                                                  {sub.done ? '✓' : '○'}
+                                                </span>
+                                                <span className="board-sub-name">{sub.name}</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    {!nodeDone && (isCurrent || node.followup.trim()) && (
                                       <div className="node-followup-row">
                                         <span
                                           style={{
@@ -372,6 +429,22 @@ export function BoardTrack({
                           })
                         )}
                       </div>
+
+                      {recLabel && !board.archived && (
+                        <div className="col-cycle-bar">
+                          <span className="cycle-tag">↻ {recLabel}</span>
+                          <button
+                            type="button"
+                            className="followup-edit-link"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAdvanceCycle(board.id);
+                            }}
+                          >
+                            完成本期 → 下期
+                          </button>
+                        </div>
+                      )}
 
                       <div className="col-footer" onClick={() => onOpenDetail(board.id)}>
                         <span className="col-footer-text">

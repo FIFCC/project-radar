@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AiConfig, BoardItem, Category, HealthOverride, ProjectNode } from '../types/board';
-import { evaluateBoardHealth } from '../services/healthEngine';
+import type {
+  AiConfig,
+  BoardItem,
+  Category,
+  HealthOverride,
+  ProjectNode,
+  RecurrenceFrequency,
+  RecurrenceRule,
+  SubNode
+} from '../types/board';
+import {
+  computeNextRecurrenceDate,
+  evaluateBoardHealth,
+  formatRecurrenceLabel,
+  getValidSubNodes
+} from '../services/healthEngine';
 import { parseTextWithAi } from '../services/aiService';
 import { createId } from '../services/storage';
 import { DatePickerField } from './DatePickerField';
@@ -13,10 +27,45 @@ interface DetailViewProps {
   saveStatus: 'saved' | 'saving';
   onBack: () => void;
   onPatchBoard: (boardId: string, updater: (prev: BoardItem) => BoardItem) => void;
+  onAdvanceCycle: (boardId: string) => void;
   onToggleArchive: (boardId: string) => void;
   onCopySyncText: (boardId: string) => void;
   onOpenSettings: () => void;
   onNotify: (msg: string) => void;
+}
+
+function makeBlankNode(nowIso = new Date().toISOString()): ProjectNode {
+  return {
+    id: createId('n'),
+    name: '',
+    dueDate: '',
+    followup: '',
+    followupUpdatedAt: nowIso,
+    done: false,
+    subNodes: []
+  };
+}
+
+function makeBlankSubNode(): SubNode {
+  return { id: createId('sub'), name: '', done: false };
+}
+
+function ensureTrailingBlankNode(nodes: ProjectNode[], nowIso: string): ProjectNode[] {
+  if (nodes.length === 0) return [makeBlankNode(nowIso)];
+  const last = nodes[nodes.length - 1];
+  if (last.name.trim() || last.dueDate || last.followup.trim() || (last.subNodes && last.subNodes.some((s) => s.name.trim()))) {
+    return [...nodes, makeBlankNode(nowIso)];
+  }
+  return nodes;
+}
+
+function ensureTrailingBlankSub(subs: SubNode[]): SubNode[] {
+  if (subs.length === 0) return [makeBlankSubNode()];
+  const last = subs[subs.length - 1];
+  if (last.name.trim()) {
+    return [...subs, makeBlankSubNode()];
+  }
+  return subs;
 }
 
 export function DetailView({
@@ -27,16 +76,21 @@ export function DetailView({
   saveStatus,
   onBack,
   onPatchBoard,
+  onAdvanceCycle,
   onToggleArchive,
   onCopySyncText,
   onOpenSettings,
   onNotify
 }: DetailViewProps) {
   const titleRef = useRef<HTMLInputElement>(null);
+  const nodeInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const subInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const [aiOpen, setAiOpen] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
+  const [openSubNodeIds, setOpenSubNodeIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (autoFocusTitle) {
@@ -44,7 +98,29 @@ export function DetailView({
     }
   }, [autoFocusTitle, board.id]);
 
+  // 进入详细页时，确保末尾始终有一个现成的空节点行可直接输入
+  useEffect(() => {
+    const last = board.nodes[board.nodes.length - 1];
+    const needsBlank =
+      !last ||
+      Boolean(
+        last.name.trim() ||
+          last.dueDate ||
+          last.followup.trim() ||
+          (last.subNodes && last.subNodes.some((s) => s.name.trim()))
+      );
+    if (needsBlank) {
+      const nowIso = new Date().toISOString();
+      onPatchBoard(board.id, (prev) => ({
+        ...prev,
+        nodes: ensureTrailingBlankNode(prev.nodes, nowIso)
+      }));
+    }
+  }, [board.id]);
+
   const health = evaluateBoardHealth(board);
+  const isRecurring = Boolean(board.recurrence && board.recurrence.frequency !== 'none');
+  const recFreq: RecurrenceFrequency = board.recurrence?.frequency ?? 'none';
 
   const updateField = <K extends keyof BoardItem>(key: K, value: BoardItem[K]) => {
     onPatchBoard(board.id, (prev) => ({
@@ -54,40 +130,42 @@ export function DetailView({
     }));
   };
 
-  const updateNode = (nodeId: string, patch: Partial<ProjectNode>) => {
+  const updateRecurrence = (nextRule: RecurrenceRule) => {
+    const nextDdl =
+      nextRule.frequency === 'none'
+        ? board.ddlDate
+        : computeNextRecurrenceDate(nextRule, new Date(), false);
     onPatchBoard(board.id, (prev) => ({
       ...prev,
-      updatedAt: new Date().toISOString(),
-      nodes: prev.nodes.map((n) =>
-        n.id === nodeId
-          ? {
-              ...n,
-              ...patch,
-              followupUpdatedAt:
-                patch.followup !== undefined ? new Date().toISOString() : n.followupUpdatedAt
-            }
-          : n
-      )
+      recurrence: nextRule,
+      ddlDate: nextRule.frequency === 'none' ? prev.ddlDate : nextDdl,
+      updatedAt: new Date().toISOString()
     }));
   };
 
-  const addNode = () => {
+  const updateNode = (nodeId: string, patch: Partial<ProjectNode>) => {
     const nowIso = new Date().toISOString();
-    onPatchBoard(board.id, (prev) => ({
-      ...prev,
-      updatedAt: nowIso,
-      nodes: [
-        ...prev.nodes,
-        {
-          id: createId('n'),
-          name: '',
-          dueDate: '',
-          followup: '',
-          followupUpdatedAt: nowIso,
-          done: false
+    onPatchBoard(board.id, (prev) => {
+      const updated = prev.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        let nextSubs = n.subNodes;
+        // 勾选/取消父节点时，同步其已有子交付勾选状态
+        if (patch.done !== undefined && n.subNodes && n.subNodes.some((s) => s.name.trim())) {
+          nextSubs = n.subNodes.map((s) => (s.name.trim() ? { ...s, done: Boolean(patch.done) } : s));
         }
-      ]
-    }));
+        return {
+          ...n,
+          ...patch,
+          subNodes: nextSubs,
+          followupUpdatedAt: patch.followup !== undefined ? nowIso : n.followupUpdatedAt
+        };
+      });
+      return {
+        ...prev,
+        updatedAt: nowIso,
+        nodes: ensureTrailingBlankNode(updated, nowIso)
+      };
+    });
   };
 
   const removeNode = (nodeId: string) => {
@@ -97,11 +175,62 @@ export function DetailView({
       return {
         ...prev,
         updatedAt: nowIso,
-        nodes: next.length
-          ? next
-          : [{ id: createId('n'), name: '', dueDate: '', followup: '', followupUpdatedAt: nowIso, done: false }]
+        nodes: ensureTrailingBlankNode(next, nowIso)
       };
     });
+  };
+
+  const openSubSection = (nodeId: string) => {
+    setOpenSubNodeIds((prev) => ({ ...prev, [nodeId]: true }));
+    onPatchBoard(board.id, (prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) =>
+        n.id === nodeId ? { ...n, subNodes: ensureTrailingBlankSub(n.subNodes ?? []) } : n
+      )
+    }));
+    setTimeout(() => {
+      const node = board.nodes.find((n) => n.id === nodeId);
+      const lastSub = node?.subNodes?.[node.subNodes.length - 1];
+      if (lastSub) subInputRefs.current[lastSub.id]?.focus();
+    }, 40);
+  };
+
+  const updateSubNode = (nodeId: string, subId: string, patch: Partial<SubNode>) => {
+    const nowIso = new Date().toISOString();
+    onPatchBoard(board.id, (prev) => ({
+      ...prev,
+      updatedAt: nowIso,
+      nodes: prev.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        const mapped = (n.subNodes ?? []).map((s) => (s.id === subId ? { ...s, ...patch } : s));
+        const ensured = ensureTrailingBlankSub(mapped);
+        const validSubs = ensured.filter((s) => s.name.trim().length > 0);
+        const allSubDone = validSubs.length > 0 && validSubs.every((s) => s.done);
+        return {
+          ...n,
+          done: validSubs.length > 0 ? allSubDone : n.done,
+          subNodes: ensured
+        };
+      })
+    }));
+  };
+
+  const removeSubNode = (nodeId: string, subId: string) => {
+    const nowIso = new Date().toISOString();
+    onPatchBoard(board.id, (prev) => ({
+      ...prev,
+      updatedAt: nowIso,
+      nodes: prev.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        const remaining = (n.subNodes ?? []).filter((s) => s.id !== subId);
+        const validSubs = remaining.filter((s) => s.name.trim().length > 0);
+        return {
+          ...n,
+          done: validSubs.length > 0 ? validSubs.every((s) => s.done) : n.done,
+          subNodes: remaining.length ? ensureTrailingBlankSub(remaining) : []
+        };
+      })
+    }));
   };
 
   const handleAiParse = async () => {
@@ -114,28 +243,40 @@ export function DetailView({
     try {
       const parsed = await parseTextWithAi(aiConfig, aiInput.trim(), board);
       const nowIso = new Date().toISOString();
-      onPatchBoard(board.id, (prev) => ({
-        ...prev,
-        title: parsed.title?.trim() ? parsed.title.trim() : prev.title,
-        startDate: parsed.startDate !== undefined && parsed.startDate !== '' ? parsed.startDate : prev.startDate,
-        ddlDate: parsed.ddlDate !== undefined && parsed.ddlDate !== '' ? parsed.ddlDate : prev.ddlDate,
-        needSync: parsed.needSync !== undefined ? parsed.needSync : prev.needSync,
-        syncSummary: parsed.syncSummary !== undefined ? parsed.syncSummary : prev.syncSummary,
-        deliverables: parsed.deliverables !== undefined && parsed.deliverables !== '' ? parsed.deliverables : prev.deliverables,
-        notes: parsed.notes !== undefined && parsed.notes !== '' ? parsed.notes : prev.notes,
-        nodes:
+      onPatchBoard(board.id, (prev) => {
+        const parsedNodes =
           Array.isArray(parsed.nodes) && parsed.nodes.length > 0
-            ? parsed.nodes.map((n) => ({
-                id: createId('n'),
-                name: n.name || '',
-                dueDate: n.dueDate || '',
-                followup: n.followup || '',
-                followupUpdatedAt: nowIso,
-                done: Boolean(n.done)
-              }))
-            : prev.nodes,
-        updatedAt: nowIso
-      }));
+            ? ensureTrailingBlankNode(
+                parsed.nodes.map((n) => ({
+                  id: createId('n'),
+                  name: n.name || '',
+                  dueDate: n.dueDate || '',
+                  followup: n.followup || '',
+                  followupUpdatedAt: nowIso,
+                  done: Boolean(n.done),
+                  subNodes: Array.isArray(n.subNodes)
+                    ? n.subNodes
+                        .filter((s) => s.name?.trim())
+                        .map((s) => ({ id: createId('sub'), name: s.name.trim(), done: Boolean(s.done) }))
+                    : []
+                })),
+                nowIso
+              )
+            : prev.nodes;
+
+        return {
+          ...prev,
+          title: parsed.title?.trim() ? parsed.title.trim() : prev.title,
+          startDate: parsed.startDate !== undefined && parsed.startDate !== '' ? parsed.startDate : prev.startDate,
+          ddlDate: parsed.ddlDate !== undefined && parsed.ddlDate !== '' ? parsed.ddlDate : prev.ddlDate,
+          needSync: parsed.needSync !== undefined ? parsed.needSync : prev.needSync,
+          syncSummary: parsed.syncSummary !== undefined ? parsed.syncSummary : prev.syncSummary,
+          deliverables: parsed.deliverables !== undefined && parsed.deliverables !== '' ? parsed.deliverables : prev.deliverables,
+          notes: parsed.notes !== undefined && parsed.notes !== '' ? parsed.notes : prev.notes,
+          nodes: parsedNodes,
+          updatedAt: nowIso
+        };
+      });
       setAiOpen(false);
       setAiInput('');
       onNotify('AI 已解析并自动填充保存');
@@ -154,6 +295,11 @@ export function DetailView({
         </button>
 
         <div className="detail-topbar-right">
+          {isRecurring && (
+            <button type="button" className="btn-ghost" onClick={() => onAdvanceCycle(board.id)}>
+              完成本期 → 下期
+            </button>
+          )}
           <button type="button" className="btn-ghost" onClick={() => setAiOpen((v) => !v)}>
             {aiOpen ? '收起 AI' : 'AI 帮填'}
           </button>
@@ -183,6 +329,7 @@ export function DetailView({
             <div className="health-subtle-line" style={{ marginTop: 6 }}>
               <span className={`s-dot ${health.level}`} />
               <span>
+                {isRecurring ? `↻ ${formatRecurrenceLabel(board.recurrence)} · ` : ''}
                 {health.reason} · 完成度 {health.progress}%
               </span>
             </div>
@@ -191,7 +338,7 @@ export function DetailView({
           {aiOpen && (
             <div className="ai-drawer">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span className="field-label">粘贴立项说明、合同节点或微信群聊，自动提取并填入下方</span>
+                <span className="field-label">粘贴立项说明、合同节点或微信群聊，自动提取阶段与小交付并填入</span>
                 {!aiConfig.apiKey.trim() && (
                   <button type="button" className="btn-ghost" onClick={onOpenSettings}>
                     去配置 API Key
@@ -201,7 +348,7 @@ export function DetailView({
               <textarea
                 className="plain-textarea"
                 style={{ minHeight: 82, background: '#ffffff' }}
-                placeholder="例如：E客户数据大屏项目，12/16启动，12/26出原型确认，01/12完成联调，01/18终验上线，交付操作手册和测试报告；注意客户周五下午不开评审会。"
+                placeholder="例如：E客户数据大屏项目，12/26完成原型确认（含交互稿、视觉稿），01/12完成联调测试（含接口联调、压力测试报告），01/18终验上线。"
                 value={aiInput}
                 onChange={(e) => setAiInput(e.target.value)}
               />
@@ -237,17 +384,116 @@ export function DetailView({
               </select>
             </label>
 
-            <DatePickerField
-              mode="start"
-              label="开始"
-              emptyText="已在进行中"
-              value={board.startDate}
-              onChange={(ymd) => updateField('startDate', ymd)}
-            />
+            <label className="meta-field">
+              <span>定期</span>
+              <select
+                value={recFreq}
+                onChange={(e) => {
+                  const freq = e.target.value as RecurrenceFrequency;
+                  if (freq === 'none') {
+                    updateRecurrence({ frequency: 'none' });
+                  } else if (freq === 'weekly') {
+                    updateRecurrence({
+                      frequency: 'weekly',
+                      dayOfWeek: board.recurrence?.dayOfWeek ?? 5,
+                      remindDaysBefore: board.recurrence?.remindDaysBefore ?? 2
+                    });
+                  } else {
+                    updateRecurrence({
+                      frequency: freq,
+                      dayOfMonth: board.recurrence?.dayOfMonth ?? 15,
+                      remindDaysBefore: board.recurrence?.remindDaysBefore ?? 3
+                    });
+                  }
+                }}
+              >
+                <option value="none">不重复</option>
+                <option value="weekly">每周定期</option>
+                <option value="monthly">每月定期</option>
+                <option value="quarterly">每季定期</option>
+              </select>
+            </label>
+
+            {recFreq === 'weekly' && (
+              <label className="meta-field">
+                <span>每周</span>
+                <select
+                  value={board.recurrence?.dayOfWeek ?? 5}
+                  onChange={(e) =>
+                    updateRecurrence({
+                      frequency: 'weekly',
+                      dayOfWeek: Number(e.target.value),
+                      remindDaysBefore: board.recurrence?.remindDaysBefore ?? 2
+                    })
+                  }
+                >
+                  <option value={1}>周一</option>
+                  <option value={2}>周二</option>
+                  <option value={3}>周三</option>
+                  <option value={4}>周四</option>
+                  <option value={5}>周五</option>
+                  <option value={6}>周六</option>
+                  <option value={7}>周日</option>
+                </select>
+              </label>
+            )}
+
+            {(recFreq === 'monthly' || recFreq === 'quarterly') && (
+              <label className="meta-field">
+                <span>{recFreq === 'monthly' ? '每月' : '每季'}</span>
+                <select
+                  value={board.recurrence?.dayOfMonth ?? 15}
+                  onChange={(e) =>
+                    updateRecurrence({
+                      frequency: recFreq,
+                      dayOfMonth: Number(e.target.value),
+                      remindDaysBefore: board.recurrence?.remindDaysBefore ?? 3
+                    })
+                  }
+                >
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                    <option key={day} value={day}>
+                      {day} 号
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {isRecurring && (
+              <label className="meta-field">
+                <span>提前</span>
+                <select
+                  value={board.recurrence?.remindDaysBefore ?? 3}
+                  onChange={(e) =>
+                    updateRecurrence({
+                      ...board.recurrence!,
+                      remindDaysBefore: Number(e.target.value)
+                    })
+                  }
+                >
+                  {[1, 2, 3, 5, 7].map((d) => (
+                    <option key={d} value={d}>
+                      {d} 天提醒
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {!isRecurring && (
+              <DatePickerField
+                mode="start"
+                label="开始"
+                emptyText="已在进行中"
+                value={board.startDate}
+                onChange={(ymd) => updateField('startDate', ymd)}
+              />
+            )}
 
             <DatePickerField
               mode="ddl"
-              label="总 DDL"
+              label={isRecurring ? '本期到期' : '总 DDL'}
               emptyText="无固定 DDL"
               value={board.ddlDate}
               onChange={(ymd) => updateField('ddlDate', ymd)}
@@ -260,7 +506,11 @@ export function DetailView({
                 onChange={(e) => updateField('statusOverride', e.target.value as HealthOverride)}
               >
                 <option value="auto">
-                  {board.ddlDate ? '自动（按 DDL 与进度）' : '自动（按跟进活跃度）'}
+                  {isRecurring
+                    ? '自动（按定期提醒）'
+                    : board.ddlDate
+                    ? '自动（按 DDL 与进度）'
+                    : '自动（按跟进活跃度）'}
                 </option>
                 <option value="green">手动 · 绿（从容）</option>
                 <option value="yellow">手动 · 黄（需盯）</option>
@@ -290,50 +540,145 @@ export function DetailView({
             </div>
           )}
 
+          {/* 时间节点 + 细分小交付（末尾自动弹出空位，回车跳下一行） */}
           <div className="field-block">
             <div className="field-label-row">
-              <span className="field-label">大概的时间节点（在一级看板竖向展示）</span>
-              <button type="button" className="btn-ghost" onClick={addNode}>
-                + 添加节点
-              </button>
+              <span className="field-label">大概的时间节点（输入自动增行 · 按回车跳下一项）</span>
             </div>
             <div className="edit-nodes">
-              {board.nodes.map((node) => (
-                <div key={node.id} className="edit-node-row">
-                  <input
-                    type="checkbox"
-                    className="edit-node-check"
-                    checked={node.done}
-                    onChange={(e) => updateNode(node.id, { done: e.target.checked })}
-                  />
-                  <input
-                    placeholder="阶段或节点名称…"
-                    value={node.name}
-                    onChange={(e) => updateNode(node.id, { name: e.target.value })}
-                  />
-                  <DatePickerField
-                    mode="node"
-                    compact
-                    emptyText="选时间"
-                    value={/^\d{4}-\d{2}-\d{2}$/.test(node.dueDate) ? node.dueDate : ''}
-                    onChange={(ymd) => updateNode(node.id, { dueDate: ymd })}
-                  />
-                  <input
-                    className="node-followup-input"
-                    placeholder="当前跟进/等待方"
-                    value={node.followup}
-                    onChange={(e) => updateNode(node.id, { followup: e.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="删除节点"
-                    onClick={() => removeNode(node.id)}
+              {board.nodes.map((node, nodeIndex) => {
+                const isTrailingBlank =
+                  nodeIndex === board.nodes.length - 1 &&
+                  !node.name.trim() &&
+                  !node.dueDate &&
+                  !node.followup.trim();
+                const validSubs = getValidSubNodes(node);
+                const showSubs =
+                  openSubNodeIds[node.id] || (node.subNodes && node.subNodes.some((s) => s.name.trim()));
+                const subsToRender = showSubs ? ensureTrailingBlankSub(node.subNodes ?? []) : [];
+
+                return (
+                  <div
+                    key={node.id}
+                    className={`edit-node-group ${isTrailingBlank ? 'is-trailing-blank' : ''}`}
                   >
-                    ×
-                  </button>
-                </div>
-              ))}
+                    <div className="edit-node-row">
+                      <input
+                        type="checkbox"
+                        className="edit-node-check"
+                        checked={node.done}
+                        disabled={isTrailingBlank}
+                        onChange={(e) => updateNode(node.id, { done: e.target.checked })}
+                      />
+                      <input
+                        ref={(el) => {
+                          nodeInputRefs.current[node.id] = el;
+                        }}
+                        placeholder={isTrailingBlank ? '+ 继续输入下一个阶段节点…' : '阶段或节点名称…'}
+                        value={node.name}
+                        onChange={(e) => updateNode(node.id, { name: e.target.value })}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            const nextNode = board.nodes[nodeIndex + 1];
+                            if (nextNode) {
+                              nodeInputRefs.current[nextNode.id]?.focus();
+                            }
+                          }
+                        }}
+                      />
+                      <DatePickerField
+                        mode="node"
+                        compact
+                        emptyText="选时间"
+                        value={/^\d{4}-\d{2}-\d{2}$/.test(node.dueDate) ? node.dueDate : ''}
+                        onChange={(ymd) => updateNode(node.id, { dueDate: ymd })}
+                      />
+                      <input
+                        className="node-followup-input"
+                        placeholder="当前跟进/等待方"
+                        value={node.followup}
+                        onChange={(e) => updateNode(node.id, { followup: e.target.value })}
+                      />
+                      <div className="node-row-ops">
+                        {!isTrailingBlank && (
+                          <button
+                            type="button"
+                            className="sub-trigger-btn"
+                            title="在该阶段下细分小交付"
+                            onClick={() => openSubSection(node.id)}
+                          >
+                            {validSubs.length > 0 ? `子项 ${validSubs.filter((s) => s.done).length}/${validSubs.length}` : '+ 子项'}
+                          </button>
+                        )}
+                        {!isTrailingBlank && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="删除节点"
+                            onClick={() => removeNode(node.id)}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {showSubs && !isTrailingBlank && (
+                      <div className="edit-subnodes">
+                        {subsToRender.map((sub, subIdx) => {
+                          const isBlankSub = subIdx === subsToRender.length - 1 && !sub.name.trim();
+                          return (
+                            <div
+                              key={sub.id}
+                              className={`edit-subnode-row ${isBlankSub ? 'is-blank' : ''}`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="edit-node-check"
+                                checked={sub.done}
+                                disabled={isBlankSub}
+                                onChange={(e) =>
+                                  updateSubNode(node.id, sub.id, { done: e.target.checked })
+                                }
+                              />
+                              <input
+                                ref={(el) => {
+                                  subInputRefs.current[sub.id] = el;
+                                }}
+                                placeholder={isBlankSub ? '+ 添加该阶段的小交付…' : '小交付名称…'}
+                                value={sub.name}
+                                onChange={(e) =>
+                                  updateSubNode(node.id, sub.id, { name: e.target.value })
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                    e.preventDefault();
+                                    const nextSub = subsToRender[subIdx + 1];
+                                    if (nextSub) {
+                                      subInputRefs.current[nextSub.id]?.focus();
+                                    }
+                                  }
+                                }}
+                              />
+                              {!isBlankSub && (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="删除子交付"
+                                  onClick={() => removeSubNode(node.id, sub.id)}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 

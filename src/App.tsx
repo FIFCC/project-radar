@@ -14,7 +14,13 @@ import {
   localStorageAdapter,
   parseBackupJson
 } from './services/storage';
-import { evaluateBoardHealth, formatDateRange, getCurrentFollowup } from './services/healthEngine';
+import {
+  advanceBoardToNextCycle,
+  evaluateBoardHealth,
+  formatDateRange,
+  getCurrentFollowup,
+  isNodeCompleted
+} from './services/healthEngine';
 import { isGithubSyncConfigured, smartSyncWithGithub } from './services/githubSync';
 import { BriefSection } from './components/BriefSection';
 import { LeftRail } from './components/LeftRail';
@@ -492,11 +498,56 @@ export function App() {
       patchBoard(boardId, (b) => ({
         ...b,
         updatedAt: nowIso,
-        nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, done: !n.done } : n))
+        nodes: b.nodes.map((n) => {
+          if (n.id !== nodeId) return n;
+          const nextDone = !isNodeCompleted(n);
+          return {
+            ...n,
+            done: nextDone,
+            subNodes: n.subNodes?.map((s) => (s.name.trim() ? { ...s, done: nextDone } : s))
+          };
+        })
       }));
       notify('节点进度已更新（自动保存）');
     },
     [patchBoard, notify]
+  );
+
+  const handleToggleSubNodeDone = useCallback(
+    (boardId: string, nodeId: string, subId: string) => {
+      const nowIso = new Date().toISOString();
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: nowIso,
+        nodes: b.nodes.map((n) => {
+          if (n.id !== nodeId) return n;
+          const nextSubs = (n.subNodes ?? []).map((s) =>
+            s.id === subId ? { ...s, done: !s.done } : s
+          );
+          const validSubs = nextSubs.filter((s) => s.name.trim().length > 0);
+          return {
+            ...n,
+            done: validSubs.length > 0 && validSubs.every((s) => s.done),
+            subNodes: nextSubs
+          };
+        })
+      }));
+    },
+    [patchBoard]
+  );
+
+  const handleAdvanceCycle = useCallback(
+    (boardId: string) => {
+      const target = workspace.boards.find((b) => b.id === boardId);
+      if (!target || !target.recurrence || target.recurrence.frequency === 'none') return;
+      const snapshotBefore = target;
+      const nextBoard = advanceBoardToNextCycle(target);
+      patchBoard(boardId, () => nextBoard);
+      notify(`已完成本期，已自动顺延至下期（${nextBoard.ddlDate}）`, () => {
+        patchBoard(boardId, () => snapshotBefore);
+      });
+    },
+    [workspace.boards, patchBoard, notify]
   );
 
   const handleUpdateFollowup = useCallback(
@@ -867,6 +918,8 @@ export function App() {
           onOpenDetail={(boardId) => setDetailState({ boardId, autoFocusTitle: false })}
           onToggleCollapse={handleToggleCollapse}
           onToggleNodeDone={handleToggleNodeDone}
+          onToggleSubNodeDone={handleToggleSubNodeDone}
+          onAdvanceCycle={handleAdvanceCycle}
           onOpenFollowupPopover={(boardId, nodeId, x, y) => {
             setCtxTarget(null);
             setFollowupTarget({ boardId, nodeId, x, y });
@@ -906,6 +959,7 @@ export function App() {
           saveStatus={saveStatus}
           onBack={handleCloseDetail}
           onPatchBoard={patchBoard}
+          onAdvanceCycle={handleAdvanceCycle}
           onToggleArchive={handleToggleArchive}
           onCopySyncText={handleCopySyncText}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -931,6 +985,7 @@ export function App() {
         onSetStatusOverride={handleSetStatusOverride}
         onMoveCategory={handleMoveCategory}
         onCopySyncText={handleCopySyncText}
+        onAdvanceCycle={handleAdvanceCycle}
         onToggleArchive={handleToggleArchive}
         onDeleteBoard={handleDeleteBoard}
         onToggleNodeDone={handleToggleNodeDone}

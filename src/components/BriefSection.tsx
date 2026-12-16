@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import type { BoardItem } from '../types/board';
-import { evaluateBoardHealth, formatDateRange, getCurrentFollowup } from '../services/healthEngine';
+import {
+  evaluateBoardHealth,
+  formatDateRange,
+  formatRecurrenceLabel,
+  getCurrentFollowup,
+  isNodeCompleted
+} from '../services/healthEngine';
 
 interface BriefSectionProps {
   boards: BoardItem[];
@@ -64,9 +70,13 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
               <div className="brief-empty">暂无紧迫事项</div>
             ) : (
               watchItems.map(({ board, health }) => {
-                const curNode = board.nodes.find((n) => !n.done && n.name.trim());
+                const curNode = board.nodes.find((n) => !isNodeCompleted(n) && n.name.trim());
+                const rec = formatRecurrenceLabel(board.recurrence);
                 const followup = getCurrentFollowup(board);
-                const meta = followup !== '待更新' ? followup : formatDateRange(board.startDate, board.ddlDate);
+                const meta =
+                  followup !== '待更新'
+                    ? followup
+                    : formatDateRange(board.startDate, board.ddlDate, board.recurrence);
                 return (
                   <div
                     key={board.id}
@@ -79,6 +89,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                     <div className="brief-item-left">
                       <span className={`s-dot ${health.level}`} />
                       <span className="brief-item-text">
+                        {rec ? `↻ ` : ''}
                         {board.title}
                         {curNode ? ` · ${curNode.name}` : ''}
                       </span>

@@ -1,13 +1,29 @@
 export type HealthLevel = 'green' | 'yellow' | 'red';
 export type HealthOverride = 'auto' | HealthLevel;
 
+export interface SubNode {
+  id: string;
+  name: string;
+  done: boolean;
+}
+
 export interface ProjectNode {
   id: string;
   name: string;
-  dueDate: string; // YYYY-MM-DD or free short text
+  dueDate: string; // YYYY-MM-DD or ''
   followup: string; // 当前跟进/等待方
   followupUpdatedAt: string; // ISO timestamp
   done: boolean;
+  subNodes?: SubNode[];
+}
+
+export type RecurrenceFrequency = 'none' | 'weekly' | 'monthly' | 'quarterly';
+
+export interface RecurrenceRule {
+  frequency: RecurrenceFrequency;
+  dayOfMonth?: number; // 1-31 for monthly / quarterly
+  dayOfWeek?: number; // 1(周一)-7(周日) for weekly
+  remindDaysBefore?: number; // 提前几天开始提醒（默认 3 天）
 }
 
 export interface BoardItem {
@@ -19,6 +35,7 @@ export interface BoardItem {
   startDate: string; // YYYY-MM-DD or ''
   ddlDate: string; // YYYY-MM-DD or ''
   statusOverride: HealthOverride;
+  recurrence?: RecurrenceRule;
   needSync: boolean;
   syncSummary: string;
   collapsed: boolean;
@@ -74,5 +91,6 @@ export interface AiParsedProject {
     dueDate?: string;
     followup?: string;
     done?: boolean;
+    subNodes?: Array<{ name: string; done?: boolean }>;
   }>;
 }

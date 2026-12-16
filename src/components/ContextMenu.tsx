@@ -22,6 +22,7 @@ interface ContextMenuProps {
   onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
   onMoveCategory: (boardId: string, catId: string) => void;
   onCopySyncText: (boardId: string) => void;
+  onAdvanceCycle: (boardId: string) => void;
   onToggleArchive: (boardId: string) => void;
   onDeleteBoard: (boardId: string) => void;
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
@@ -45,6 +46,7 @@ export function ContextMenu({
   onSetStatusOverride,
   onMoveCategory,
   onCopySyncText,
+  onAdvanceCycle,
   onToggleArchive,
   onDeleteBoard,
   onToggleNodeDone,
@@ -168,6 +170,19 @@ export function ContextMenu({
         >
           <span>复制发群同步文案</span>
         </button>
+
+        {board.recurrence && board.recurrence.frequency !== 'none' && !board.archived && (
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onAdvanceCycle(board.id);
+            }}
+          >
+            <span>完成本期 → 进入下期</span>
+          </button>
+        )}
 
         <div className="ctx-sep" />
         <div className="ctx-sub-row">
