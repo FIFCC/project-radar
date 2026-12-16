@@ -550,6 +550,76 @@ export function App() {
     [patchBoard]
   );
 
+  const handleToggleNodeWatch = useCallback(
+    (boardId: string, nodeId: string) => {
+      const targetBoard = workspace.boards.find((b) => b.id === boardId);
+      const targetNode = targetBoard?.nodes.find((n) => n.id === nodeId);
+      const nextVal = !targetNode?.needWatch;
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, needWatch: nextVal } : n))
+      }));
+      notify(nextVal ? '已将该节点加入首页「需盯进度」' : '已从首页「需盯进度」移出');
+    },
+    [workspace.boards, patchBoard, notify]
+  );
+
+  const handleToggleSubNodeWatch = useCallback(
+    (boardId: string, nodeId: string, subId: string) => {
+      const targetBoard = workspace.boards.find((b) => b.id === boardId);
+      const targetNode = targetBoard?.nodes.find((n) => n.id === nodeId);
+      const targetSub = targetNode?.subNodes?.find((s) => s.id === subId);
+      const nextVal = !targetSub?.needWatch;
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                subNodes: (n.subNodes ?? []).map((s) =>
+                  s.id === subId ? { ...s, needWatch: nextVal } : s
+                )
+              }
+            : n
+        )
+      }));
+      notify(nextVal ? '已将该小交付加入首页「需盯进度」' : '已从首页「需盯进度」移出');
+    },
+    [workspace.boards, patchBoard, notify]
+  );
+
+  const handleClearNeedWatch = useCallback(
+    (boardId: string, nodeId?: string, subId?: string) => {
+      const nowIso = new Date().toISOString();
+      if (nodeId && subId) {
+        patchBoard(boardId, (b) => ({
+          ...b,
+          updatedAt: nowIso,
+          nodes: b.nodes.map((n) =>
+            n.id === nodeId
+              ? {
+                  ...n,
+                  subNodes: (n.subNodes ?? []).map((s) =>
+                    s.id === subId ? { ...s, needWatch: false } : s
+                  )
+                }
+              : n
+          )
+        }));
+      } else if (nodeId) {
+        patchBoard(boardId, (b) => ({
+          ...b,
+          updatedAt: nowIso,
+          nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, needWatch: false } : n))
+        }));
+      }
+      notify('已移出首页「需盯进度」');
+    },
+    [patchBoard, notify]
+  );
+
   const handleToggleNodeSync = useCallback(
     (boardId: string, nodeId: string) => {
       const targetBoard = workspace.boards.find((b) => b.id === boardId);
@@ -1075,12 +1145,15 @@ export function App() {
         onToggleArchive={handleToggleArchive}
         onDeleteBoard={handleDeleteBoard}
         onToggleNodeDone={handleToggleNodeDone}
+        onToggleNodeWatch={handleToggleNodeWatch}
         onToggleNodeSync={handleToggleNodeSync}
         onToggleSubNodeDone={handleToggleSubNodeDone}
+        onToggleSubNodeWatch={handleToggleSubNodeWatch}
         onToggleSubNodeSync={handleToggleSubNodeSync}
         onStartRenameNode={(boardId, nodeId) => setRenamingNode({ boardId, nodeId })}
         onDeleteNode={handleDeleteNode}
         onFocusBoard={handleFocusBoard}
+        onClearNeedWatch={handleClearNeedWatch}
         onClearNeedSync={handleClearNeedSync}
       />
 

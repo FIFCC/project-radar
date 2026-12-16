@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BoardItem } from '../types/board';
+import type { BoardItem, HealthLevel } from '../types/board';
 import {
   evaluateBoardHealth,
   formatDateRange,
@@ -12,6 +12,18 @@ import {
 interface BriefSectionProps {
   boards: BoardItem[];
   onFocusBoard: (boardId: string) => void;
+}
+
+interface WatchBriefEntry {
+  key: string;
+  boardId: string;
+  nodeId?: string;
+  subId?: string;
+  isManualPin: boolean;
+  dotLevel: HealthLevel;
+  displayText: string;
+  meta: string;
+  priority: number;
 }
 
 interface SyncBriefEntry {
@@ -30,12 +42,67 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
 
   const activeBoards = boards.filter((b) => !b.archived && b.title.trim().length > 0);
 
-  const watchItems = activeBoards
-    .map((board) => ({ board, health: evaluateBoardHealth(board) }))
-    .filter(({ health }) => health.level === 'red' || health.level === 'yellow')
-    .sort((a, b) => (a.health.level === 'red' ? -1 : 1) - (b.health.level === 'red' ? -1 : 1));
+  // 1. 需要盯的进度：手动指定盯防的未完成节点/小交付 + 自动预警的红黄项目
+  const watchEntries: WatchBriefEntry[] = [];
+  for (const board of activeBoards) {
+    const health = evaluateBoardHealth(board);
+    const rec = formatRecurrenceLabel(board.recurrence);
+    let hasPinnedSubOrNode = false;
 
-  // 聚合：具体勾选的小交付子项 + 具体勾选的阶段节点 + 项目级自由备注同步
+    for (const node of board.nodes) {
+      if (!node.name.trim()) continue;
+      if (node.needWatch && !isNodeCompleted(node)) {
+        hasPinnedSubOrNode = true;
+        watchEntries.push({
+          key: `watch:${board.id}:${node.id}`,
+          boardId: board.id,
+          nodeId: node.id,
+          isManualPin: true,
+          dotLevel: health.level === 'red' ? 'red' : 'yellow',
+          displayText: `${board.title} · ${node.name}`,
+          meta: node.followup.trim() || '重点盯',
+          priority: health.level === 'red' ? 0 : 1
+        });
+      }
+      for (const sub of getValidSubNodes(node)) {
+        if (sub.needWatch && !sub.done) {
+          hasPinnedSubOrNode = true;
+          watchEntries.push({
+            key: `watch:${board.id}:${node.id}:${sub.id}`,
+            boardId: board.id,
+            nodeId: node.id,
+            subId: sub.id,
+            isManualPin: true,
+            dotLevel: health.level === 'red' ? 'red' : 'yellow',
+            displayText: `${board.title} · ${node.name} / ${sub.name}`,
+            meta: node.followup.trim() || '重点盯',
+            priority: health.level === 'red' ? 0 : 1
+          });
+        }
+      }
+    }
+
+    if ((health.level === 'red' || health.level === 'yellow') && !hasPinnedSubOrNode) {
+      const curNode = board.nodes.find((n) => !isNodeCompleted(n) && n.name.trim());
+      const followup = getCurrentFollowup(board);
+      const meta =
+        followup !== '待更新'
+          ? followup
+          : formatDateRange(board.startDate, board.ddlDate, board.recurrence);
+      watchEntries.push({
+        key: `watch:${board.id}:auto`,
+        boardId: board.id,
+        isManualPin: false,
+        dotLevel: health.level,
+        displayText: `${rec ? '↻ ' : ''}${board.title}${curNode ? ` · ${curNode.name}` : ''}`,
+        meta,
+        priority: health.level === 'red' ? 0 : 2
+      });
+    }
+  }
+  watchEntries.sort((a, b) => a.priority - b.priority);
+
+  // 2. 需要同步的信息：具体勾选的小交付子项 + 具体勾选的阶段节点 + 项目级自由备注同步
   const syncEntries: SyncBriefEntry[] = [];
   for (const board of activeBoards) {
     let hasGranularSync = false;
@@ -94,7 +161,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                 if (collapsed) setCollapsed(false);
               }}
             >
-              需盯进度 ({watchItems.length})
+              需盯进度 ({watchEntries.length})
             </button>
             <button
               type="button"
@@ -117,41 +184,30 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
         <div className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要盯的进度</span>
-            <span>{watchItems.length} 项</span>
+            <span>{watchEntries.length} 项</span>
           </div>
           <div className="brief-list">
-            {watchItems.length === 0 ? (
+            {watchEntries.length === 0 ? (
               <div className="brief-empty">暂无紧迫事项</div>
             ) : (
-              watchItems.map(({ board, health }) => {
-                const curNode = board.nodes.find((n) => !isNodeCompleted(n) && n.name.trim());
-                const rec = formatRecurrenceLabel(board.recurrence);
-                const followup = getCurrentFollowup(board);
-                const meta =
-                  followup !== '待更新'
-                    ? followup
-                    : formatDateRange(board.startDate, board.ddlDate, board.recurrence);
-                return (
-                  <div
-                    key={board.id}
-                    className="brief-item"
-                    data-ctx="brief"
-                    data-board-id={board.id}
-                    data-brief-kind="watch"
-                    onClick={() => onFocusBoard(board.id)}
-                  >
-                    <div className="brief-item-left">
-                      <span className={`s-dot ${health.level}`} />
-                      <span className="brief-item-text">
-                        {rec ? `↻ ` : ''}
-                        {board.title}
-                        {curNode ? ` · ${curNode.name}` : ''}
-                      </span>
-                    </div>
-                    <span className="brief-item-meta">{meta}</span>
+              watchEntries.map((entry) => (
+                <div
+                  key={entry.key}
+                  className="brief-item"
+                  data-ctx="brief"
+                  data-board-id={entry.boardId}
+                  data-node-id={entry.nodeId || ''}
+                  data-sub-id={entry.subId || ''}
+                  data-brief-kind="watch"
+                  onClick={() => onFocusBoard(entry.boardId)}
+                >
+                  <div className="brief-item-left">
+                    <span className={`s-dot ${entry.dotLevel}`} />
+                    <span className="brief-item-text">{entry.displayText}</span>
                   </div>
-                );
-              })
+                  <span className="brief-item-meta">{entry.meta}</span>
+                </div>
+              ))
             )}
           </div>
         </div>

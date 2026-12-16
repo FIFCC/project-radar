@@ -35,12 +35,15 @@ interface ContextMenuProps {
   onToggleArchive: (boardId: string) => void;
   onDeleteBoard: (boardId: string) => void;
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
+  onToggleNodeWatch: (boardId: string, nodeId: string) => void;
   onToggleNodeSync: (boardId: string, nodeId: string) => void;
   onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
+  onToggleSubNodeWatch: (boardId: string, nodeId: string, subId: string) => void;
   onToggleSubNodeSync: (boardId: string, nodeId: string, subId: string) => void;
   onStartRenameNode: (boardId: string, nodeId: string) => void;
   onDeleteNode: (boardId: string, nodeId: string) => void;
   onFocusBoard: (boardId: string) => void;
+  onClearNeedWatch: (boardId: string, nodeId?: string, subId?: string) => void;
   onClearNeedSync: (boardId: string, nodeId?: string, subId?: string) => void;
 }
 
@@ -62,12 +65,15 @@ export function ContextMenu({
   onToggleArchive,
   onDeleteBoard,
   onToggleNodeDone,
+  onToggleNodeWatch,
   onToggleNodeSync,
   onToggleSubNodeDone,
+  onToggleSubNodeWatch,
   onToggleSubNodeSync,
   onStartRenameNode,
   onDeleteNode,
   onFocusBoard,
+  onClearNeedWatch,
   onClearNeedSync
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -295,6 +301,16 @@ export function ContextMenu({
           className="ctx-item"
           onClick={() => {
             onClose();
+            onToggleNodeWatch(board.id, node.id);
+          }}
+        >
+          <span>{node.needWatch ? '移出「需盯进度」' : '加入首页「需盯进度」'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
             onToggleNodeSync(board.id, node.id);
           }}
         >
@@ -341,6 +357,16 @@ export function ContextMenu({
           }}
         >
           <span>{sub.done ? '取消完成标记' : '标记为已完成'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleSubNodeWatch(board.id, node.id, sub.id);
+          }}
+        >
+          <span>{sub.needWatch ? '移出「需盯进度」' : '加入首页「需盯进度」'}</span>
         </button>
         <button
           type="button"
@@ -403,6 +429,21 @@ export function ContextMenu({
         >
           <span>更新跟进状态</span>
         </button>
+        {target.briefKind === 'watch' && target.nodeId && (
+          <>
+            <div className="ctx-sep" />
+            <button
+              type="button"
+              className="ctx-item"
+              onClick={() => {
+                onClose();
+                onClearNeedWatch(board.id, target.nodeId, target.subId);
+              }}
+            >
+              <span>移出「需盯进度」</span>
+            </button>
+          </>
+        )}
         {target.briefKind === 'sync' && (
           <>
             <div className="ctx-sep" />

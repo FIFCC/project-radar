@@ -346,6 +346,9 @@ export function BoardTrack({
                                           {nodeDone ? '✓' : '○'}
                                         </span>
                                         <span>{node.name}</span>
+                                        {node.needWatch && !nodeDone && (
+                                          <span className="sync-mini-tag">需盯</span>
+                                        )}
                                         {node.needSync && <span className="sync-mini-tag">待同步</span>}
                                       </div>
                                       <span className="node-time">{formatShortDate(node.dueDate)}</span>
@@ -389,6 +392,9 @@ export function BoardTrack({
                                                   {sub.done ? '✓' : '○'}
                                                 </span>
                                                 <span className="board-sub-name">{sub.name}</span>
+                                                {sub.needWatch && !sub.done && (
+                                                  <span className="sync-mini-tag">需盯</span>
+                                                )}
                                                 {sub.needSync && <span className="sync-mini-tag">待同步</span>}
                                               </div>
                                             ))}

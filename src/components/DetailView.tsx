@@ -92,6 +92,7 @@ export function DetailView({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [openSubNodeIds, setOpenSubNodeIds] = useState<Record<string, boolean>>({});
+  const [watchPickerOpen, setWatchPickerOpen] = useState(false);
 
   useEffect(() => {
     if (autoFocusTitle) {
@@ -124,6 +125,10 @@ export function DetailView({
   const recFreq: RecurrenceFrequency = board.recurrence?.frequency ?? 'none';
 
   const validStageNodes = board.nodes.filter((n) => n.name.trim().length > 0);
+  const hasAnyItemWatch = validStageNodes.some(
+    (n) => (n.needWatch && !n.done) || getValidSubNodes(n).some((s) => s.needWatch && !s.done)
+  );
+  const showWatchPanel = watchPickerOpen || hasAnyItemWatch;
   const hasAnyItemSync = validStageNodes.some(
     (n) => n.needSync || getValidSubNodes(n).some((s) => s.needSync)
   );
@@ -528,6 +533,29 @@ export function DetailView({
             <label className="meta-field" style={{ cursor: 'pointer' }}>
               <input
                 type="checkbox"
+                checked={showWatchPanel}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setWatchPickerOpen(checked);
+                  if (!checked) {
+                    onPatchBoard(board.id, (prev) => ({
+                      ...prev,
+                      nodes: prev.nodes.map((n) => ({
+                        ...n,
+                        needWatch: false,
+                        subNodes: n.subNodes?.map((s) => ({ ...s, needWatch: false }))
+                      })),
+                      updatedAt: new Date().toISOString()
+                    }));
+                  }
+                }}
+              />
+              <span>指定首页「需盯进度」</span>
+            </label>
+
+            <label className="meta-field" style={{ cursor: 'pointer' }}>
+              <input
+                type="checkbox"
                 checked={showSyncPanel}
                 onChange={(e) => {
                   const checked = e.target.checked;
@@ -548,6 +576,52 @@ export function DetailView({
               <span>加入首页「需同步信息」</span>
             </label>
           </div>
+
+          {showWatchPanel && (
+            <div className="field-block sync-config-card">
+              <div className="field-label">
+                选择要固定在首页「需要盯的进度」的具体节点 / 小交付（完成后会自动移出）
+              </div>
+              {validStageNodes.length === 0 ? (
+                <div className="settings-desc">先在下方添加时间节点或小交付，即可在这里点选盯防</div>
+              ) : (
+                <div className="sync-picker-chips">
+                  {validStageNodes.map((node) => {
+                    const subs = getValidSubNodes(node);
+                    return (
+                      <div key={node.id} className="sync-picker-group">
+                        {!node.done && (
+                          <button
+                            type="button"
+                            className={`sync-pick-chip ${node.needWatch ? 'active' : ''}`}
+                            onClick={() => updateNode(node.id, { needWatch: !node.needWatch })}
+                          >
+                            {node.needWatch ? '✓ ' : '+ '}
+                            {node.name}
+                          </button>
+                        )}
+                        {subs
+                          .filter((sub) => !sub.done)
+                          .map((sub) => (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              className={`sync-pick-chip is-sub ${sub.needWatch ? 'active' : ''}`}
+                              onClick={() =>
+                                updateSubNode(node.id, sub.id, { needWatch: !sub.needWatch })
+                              }
+                            >
+                              {sub.needWatch ? '✓ ' : '+ '}
+                              {node.name} / {sub.name}
+                            </button>
+                          ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {showSyncPanel && (
             <div className="field-block sync-config-card">
