@@ -179,7 +179,7 @@ export function BoardTrack({
                 data-ctx="board"
                 data-board-id={board.id}
               >
-                {/* Mac 折叠窄竖条：不展开即可直接更新跟进 */}
+                {/* Mac 折叠窄竖条：底部方框清爽显示百分比，点击依然可直接更新跟进 */}
                 <div className="col-collapsed-view">
                   <div
                     className="collapsed-expand-area"
@@ -188,12 +188,11 @@ export function BoardTrack({
                   >
                     <span className={`s-dot ${blank ? 'gray' : health.level}`} />
                     <span className="vertical-title">{displayTitle}</span>
-                    <span className="collapsed-pct">{health.progress}%</span>
                   </div>
                   <button
                     type="button"
                     className="collapsed-followup-btn"
-                    title={`不展开直接更新跟进：${curFollowup}`}
+                    title={`当前跟进：${curFollowup}（点击不展开直接修改）`}
                     onClick={(e) => {
                       e.stopPropagation();
                       const rect = e.currentTarget.getBoundingClientRect();
@@ -205,8 +204,10 @@ export function BoardTrack({
                       );
                     }}
                   >
-                    <span className="cf-label">跟进 ✎</span>
-                    <span className="cf-val">{curFollowup}</span>
+                    <span className="cf-pct">{visibleNodes.length ? `${health.progress}%` : '—'}</span>
+                    <span className="cf-bar-track">
+                      <span className="cf-bar-fill" style={{ width: `${health.progress}%` }} />
+                    </span>
                   </button>
                 </div>
 
