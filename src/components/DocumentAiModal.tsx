@@ -15,11 +15,13 @@ export interface ApplyDocumentOptions {
   applyNodes: boolean;
   nodeStrategy: 'append' | 'replace';
   applyDeliverablesAndNotes: boolean;
+  keepLocalCopy: boolean;
 }
 
 interface DocumentAiModalProps {
   attachment: ProjectAttachment;
   fileBlob: Blob;
+  alreadySavedLocally: boolean;
   board: BoardItem;
   aiConfig: AiConfig;
   onApply: (result: DocumentAiResult, options: ApplyDocumentOptions) => void;
@@ -36,6 +38,7 @@ function isLikelyVisionModel(model: string): boolean {
 export function DocumentAiModal({
   attachment,
   fileBlob,
+  alreadySavedLocally,
   board,
   aiConfig,
   onApply,
@@ -68,6 +71,7 @@ export function DocumentAiModal({
     board.nodes.some((n) => n.name.trim()) ? 'append' : 'replace'
   );
   const [applyDeliverablesAndNotes, setApplyDeliverablesAndNotes] = useState(true);
+  const [keepLocalCopy, setKeepLocalCopy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -221,7 +225,8 @@ export function DocumentAiModal({
       applyContractInfo,
       applyNodes,
       nodeStrategy,
-      applyDeliverablesAndNotes
+      applyDeliverablesAndNotes,
+      keepLocalCopy
     });
   };
 
@@ -333,6 +338,17 @@ export function DocumentAiModal({
                 />
                 <span>同时补充「交付内容」「注意事项」及缺失的总 DDL</span>
               </label>
+
+              {!alreadySavedLocally && (
+                <label className="ai-result-check" style={{ padding: '2px 2px', color: 'var(--text-2)' }}>
+                  <input
+                    type="checkbox"
+                    checked={keepLocalCopy}
+                    onChange={(e) => setKeepLocalCopy(e.target.checked)}
+                  />
+                  <span>同时在软件内额外保留一份原件副本（默认不勾选，读完即释放不重复占硬盘）</span>
+                </label>
+              )}
 
               <div className="settings-row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
                 <button type="button" className="btn-ghost" onClick={() => setResult(null)}>

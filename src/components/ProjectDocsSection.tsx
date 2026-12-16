@@ -71,6 +71,7 @@ export function ProjectDocsSection({
   const [aiModalData, setAiModalData] = useState<{
     attachment: ProjectAttachment;
     blob: Blob;
+    alreadySavedLocally: boolean;
   } | null>(null);
   const [previewData, setPreviewData] = useState<{
     attachment: ProjectAttachment;
@@ -107,6 +108,24 @@ export function ProjectDocsSection({
     if (!file) return;
 
     const id = createId('att');
+    const newAtt: ProjectAttachment = {
+      id,
+      name: file.name,
+      mimeType:
+        file.type ||
+        (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
+      sizeBytes: file.size,
+      category: uploadCategory,
+      addedAt: new Date().toISOString()
+    };
+
+    // AI 解析模式：只在内存中临时读取，默认不复制存硬盘，避免同一份扫描件占双倍空间
+    if (autoOpenAiAfterPickRef.current) {
+      setAiModalData({ attachment: newAtt, blob: file, alreadySavedLocally: false });
+      return;
+    }
+
+    // 显式点击「+ 存本机副本」时才写入本机 IndexedDB
     try {
       await saveLocalFile(id, file);
     } catch (err) {
@@ -114,27 +133,13 @@ export function ProjectDocsSection({
       return;
     }
 
-    const newAtt: ProjectAttachment = {
-      id,
-      name: file.name,
-      mimeType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream'),
-      sizeBytes: file.size,
-      category: uploadCategory,
-      addedAt: new Date().toISOString()
-    };
-
     onPatchBoard(board.id, (prev) => ({
       ...prev,
       attachments: [newAtt, ...(prev.attachments ?? [])],
       updatedAt: new Date().toISOString()
     }));
     setLocalPresence((prev) => ({ ...prev, [id]: true }));
-
-    if (autoOpenAiAfterPickRef.current) {
-      setAiModalData({ attachment: newAtt, blob: file });
-    } else {
-      onNotify(`已保存原件「${file.name}」到本机档案（不上传云端）`);
-    }
+    onNotify(`已保存副本「${file.name}」到软件本机档案`);
   };
 
   const handleOpenPreview = async (att: ProjectAttachment) => {
@@ -152,7 +157,7 @@ export function ProjectDocsSection({
       onNotify('请回到存放该原件的设备上执行 AI 阅读');
       return;
     }
-    setAiModalData({ attachment: att, blob });
+    setAiModalData({ attachment: att, blob, alreadySavedLocally: true });
   };
 
   const handleDeleteAttachment = async (att: ProjectAttachment) => {
@@ -177,9 +182,21 @@ export function ProjectDocsSection({
     }));
   };
 
-  const handleApplyAiResult = (result: DocumentAiResult, options: ApplyDocumentOptions) => {
-    const targetAttId = aiModalData?.attachment.id;
+  const handleApplyAiResult = async (result: DocumentAiResult, options: ApplyDocumentOptions) => {
+    const modal = aiModalData;
+    if (!modal) return;
+    const targetAtt = modal.attachment;
     const nowIso = new Date().toISOString();
+
+    // 仅当用户主动勾选保留副本（且尚未存过）时，才把原件写入本机 IndexedDB
+    if (!modal.alreadySavedLocally && options.keepLocalCopy) {
+      try {
+        await saveLocalFile(targetAtt.id, modal.blob);
+        setLocalPresence((prev) => ({ ...prev, [targetAtt.id]: true }));
+      } catch {
+        // 即使副本保存失败，依然继续写入摘要与节点
+      }
+    }
 
     onPatchBoard(board.id, (prev) => {
       let nextNodes = prev.nodes;
@@ -246,6 +263,19 @@ export function ProjectDocsSection({
         }
       }
 
+      const prevAtts = prev.attachments ?? [];
+      let nextAttachments = prevAtts;
+      if (modal.alreadySavedLocally) {
+        nextAttachments = prevAtts.map((a) =>
+          a.id === targetAtt.id && result.fileSummary ? { ...a, summary: result.fileSummary } : a
+        );
+      } else if (options.keepLocalCopy) {
+        nextAttachments = [
+          { ...targetAtt, summary: result.fileSummary || undefined },
+          ...prevAtts
+        ];
+      }
+
       return {
         ...prev,
         title: nextTitle,
@@ -255,22 +285,24 @@ export function ProjectDocsSection({
         notes: nextNotes,
         nodes: nextNodes,
         contractInfo: options.applyContractInfo ? result.contractInfo : prev.contractInfo,
-        attachments: (prev.attachments ?? []).map((a) =>
-          a.id === targetAttId && result.fileSummary ? { ...a, summary: result.fileSummary } : a
-        ),
+        attachments: nextAttachments,
         updatedAt: nowIso
       };
     });
 
     setAiModalData(null);
     setContractCollapsed(false);
-    onNotify('合同摘要与节点已写入项目详情（摘要已自动同步）');
+    onNotify(
+      !modal.alreadySavedLocally && !options.keepLocalCopy
+        ? '已写入合同信息与节点（原件已释放，未占用额外硬盘空间）'
+        : '合同摘要与节点已写入项目详情'
+    );
   };
 
   return (
     <div className="field-block docs-section">
       <div className="field-label-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <span className="field-label">合同与项目资料（原件仅留本机 · 关键信息双端同步）</span>
+        <span className="field-label">合同与项目资料（默认读完即释放，不重复占硬盘）</span>
         <div className="docs-actions-bar">
           <select
             className="docs-cat-select"
@@ -282,10 +314,10 @@ export function ProjectDocsSection({
             <option value="other">其他资料</option>
           </select>
           <button type="button" className="btn-solid" onClick={() => triggerFilePick(true)}>
-            上传 PDF / 图并 AI 解析
+            AI 读 PDF / 扫描件
           </button>
           <button type="button" className="btn-ghost" onClick={() => triggerFilePick(false)}>
-            + 仅存本机
+            + 存副本
           </button>
           {!showContractCard && (
             <button type="button" className="btn-ghost" onClick={() => setEditingContract(true)}>
@@ -495,9 +527,10 @@ export function ProjectDocsSection({
         <DocumentAiModal
           attachment={aiModalData.attachment}
           fileBlob={aiModalData.blob}
+          alreadySavedLocally={aiModalData.alreadySavedLocally}
           board={board}
           aiConfig={aiConfig}
-          onApply={handleApplyAiResult}
+          onApply={(res, opts) => void handleApplyAiResult(res, opts)}
           onOpenSettings={onOpenSettings}
           onClose={() => setAiModalData(null)}
         />
