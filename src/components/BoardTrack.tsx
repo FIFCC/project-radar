@@ -346,6 +346,7 @@ export function BoardTrack({
                                           {nodeDone ? '✓' : '○'}
                                         </span>
                                         <span>{node.name}</span>
+                                        {node.needSync && <span className="sync-mini-tag">待同步</span>}
                                       </div>
                                       <span className="node-time">{formatShortDate(node.dueDate)}</span>
                                     </div>
@@ -375,6 +376,10 @@ export function BoardTrack({
                                               <div
                                                 key={sub.id}
                                                 className={`board-sub-item ${sub.done ? 'done' : ''}`}
+                                                data-ctx="subnode"
+                                                data-board-id={board.id}
+                                                data-node-id={node.id}
+                                                data-sub-id={sub.id}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   onToggleSubNodeDone(board.id, node.id, sub.id);
@@ -384,6 +389,7 @@ export function BoardTrack({
                                                   {sub.done ? '✓' : '○'}
                                                 </span>
                                                 <span className="board-sub-name">{sub.name}</span>
+                                                {sub.needSync && <span className="sync-mini-tag">待同步</span>}
                                               </div>
                                             ))}
                                           </div>

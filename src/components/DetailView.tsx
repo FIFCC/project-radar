@@ -123,6 +123,12 @@ export function DetailView({
   const isRecurring = Boolean(board.recurrence && board.recurrence.frequency !== 'none');
   const recFreq: RecurrenceFrequency = board.recurrence?.frequency ?? 'none';
 
+  const validStageNodes = board.nodes.filter((n) => n.name.trim().length > 0);
+  const hasAnyItemSync = validStageNodes.some(
+    (n) => n.needSync || getValidSubNodes(n).some((s) => s.needSync)
+  );
+  const showSyncPanel = board.needSync || hasAnyItemSync;
+
   const updateField = <K extends keyof BoardItem>(key: K, value: BoardItem[K]) => {
     onPatchBoard(board.id, (prev) => ({
       ...prev,
@@ -522,19 +528,64 @@ export function DetailView({
             <label className="meta-field" style={{ cursor: 'pointer' }}>
               <input
                 type="checkbox"
-                checked={board.needSync}
-                onChange={(e) => updateField('needSync', e.target.checked)}
+                checked={showSyncPanel}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  onPatchBoard(board.id, (prev) => ({
+                    ...prev,
+                    needSync: checked,
+                    nodes: checked
+                      ? prev.nodes
+                      : prev.nodes.map((n) => ({
+                          ...n,
+                          needSync: false,
+                          subNodes: n.subNodes?.map((s) => ({ ...s, needSync: false }))
+                        })),
+                    updatedAt: new Date().toISOString()
+                  }));
+                }}
               />
               <span>加入首页「需同步信息」</span>
             </label>
           </div>
 
-          {board.needSync && (
-            <div className="field-block">
-              <div className="field-label">需要同步的信息（展示在首页「今日聚焦」）</div>
+          {showSyncPanel && (
+            <div className="field-block sync-config-card">
+              <div className="field-label">选择要同步到首页的具体节点 / 小项（可多选，也可直接写备注）</div>
+              {validStageNodes.length > 0 && (
+                <div className="sync-picker-chips">
+                  {validStageNodes.map((node) => {
+                    const subs = getValidSubNodes(node);
+                    return (
+                      <div key={node.id} className="sync-picker-group">
+                        <button
+                          type="button"
+                          className={`sync-pick-chip ${node.needSync ? 'active' : ''}`}
+                          onClick={() => updateNode(node.id, { needSync: !node.needSync })}
+                        >
+                          {node.needSync ? '✓ ' : '+ '}
+                          {node.name}
+                        </button>
+                        {subs.map((sub) => (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            className={`sync-pick-chip is-sub ${sub.needSync ? 'active' : ''}`}
+                            onClick={() => updateSubNode(node.id, sub.id, { needSync: !sub.needSync })}
+                          >
+                            {sub.needSync ? '✓ ' : '+ '}
+                            {node.name} / {sub.name}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <input
                 className="plain-input"
-                placeholder="一句话写清要向谁同步什么进展…"
+                style={{ background: '#ffffff' }}
+                placeholder="补充一句同步说明（可选，不选具体小项时将直接显示这句）…"
                 value={board.syncSummary}
                 onChange={(e) => updateField('syncSummary', e.target.value)}
               />

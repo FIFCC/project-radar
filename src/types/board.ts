@@ -5,6 +5,7 @@ export interface SubNode {
   id: string;
   name: string;
   done: boolean;
+  needSync?: boolean;
 }
 
 export interface ProjectNode {
@@ -14,6 +15,7 @@ export interface ProjectNode {
   followup: string; // 当前跟进/等待方
   followupUpdatedAt: string; // ISO timestamp
   done: boolean;
+  needSync?: boolean;
   subNodes?: SubNode[];
 }
 

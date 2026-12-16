@@ -5,12 +5,23 @@ import {
   formatDateRange,
   formatRecurrenceLabel,
   getCurrentFollowup,
+  getValidSubNodes,
   isNodeCompleted
 } from '../services/healthEngine';
 
 interface BriefSectionProps {
   boards: BoardItem[];
   onFocusBoard: (boardId: string) => void;
+}
+
+interface SyncBriefEntry {
+  key: string;
+  boardId: string;
+  nodeId?: string;
+  subId?: string;
+  boardTitle: string;
+  detailText: string;
+  meta: string;
 }
 
 export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
@@ -24,7 +35,50 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
     .filter(({ health }) => health.level === 'red' || health.level === 'yellow')
     .sort((a, b) => (a.health.level === 'red' ? -1 : 1) - (b.health.level === 'red' ? -1 : 1));
 
-  const syncItems = activeBoards.filter((b) => b.needSync);
+  // 聚合：具体勾选的小交付子项 + 具体勾选的阶段节点 + 项目级自由备注同步
+  const syncEntries: SyncBriefEntry[] = [];
+  for (const board of activeBoards) {
+    let hasGranularSync = false;
+
+    for (const node of board.nodes) {
+      if (!node.name.trim()) continue;
+      if (node.needSync) {
+        hasGranularSync = true;
+        syncEntries.push({
+          key: `${board.id}:${node.id}`,
+          boardId: board.id,
+          nodeId: node.id,
+          boardTitle: board.title,
+          detailText: node.name,
+          meta: node.followup.trim() || '阶段节点'
+        });
+      }
+      for (const sub of getValidSubNodes(node)) {
+        if (sub.needSync) {
+          hasGranularSync = true;
+          syncEntries.push({
+            key: `${board.id}:${node.id}:${sub.id}`,
+            boardId: board.id,
+            nodeId: node.id,
+            subId: sub.id,
+            boardTitle: board.title,
+            detailText: `${node.name} / ${sub.name}`,
+            meta: sub.done ? '已完成待同步' : '小交付'
+          });
+        }
+      }
+    }
+
+    if (board.needSync && (board.syncSummary.trim() || !hasGranularSync)) {
+      syncEntries.push({
+        key: `${board.id}:board`,
+        boardId: board.id,
+        boardTitle: board.title,
+        detailText: board.syncSummary.trim() || board.notes.trim() || '有新信息待同步',
+        meta: '查看 →'
+      });
+    }
+  }
 
   return (
     <section className="brief-section">
@@ -50,7 +104,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                 if (collapsed) setCollapsed(false);
               }}
             >
-              需同步 ({syncItems.length})
+              需同步 ({syncEntries.length})
             </button>
           </div>
         </div>
@@ -105,28 +159,30 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
         <div className={`brief-box ${mobileTab !== 'sync' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要同步的信息</span>
-            <span>{syncItems.length} 条</span>
+            <span>{syncEntries.length} 条</span>
           </div>
           <div className="brief-list">
-            {syncItems.length === 0 ? (
+            {syncEntries.length === 0 ? (
               <div className="brief-empty">暂无待同步信息</div>
             ) : (
-              syncItems.map((board) => (
+              syncEntries.map((entry) => (
                 <div
-                  key={board.id}
+                  key={entry.key}
                   className="brief-item"
                   data-ctx="brief"
-                  data-board-id={board.id}
+                  data-board-id={entry.boardId}
+                  data-node-id={entry.nodeId || ''}
+                  data-sub-id={entry.subId || ''}
                   data-brief-kind="sync"
-                  onClick={() => onFocusBoard(board.id)}
+                  onClick={() => onFocusBoard(entry.boardId)}
                 >
                   <div className="brief-item-left">
                     <span className="s-dot gray" />
                     <span className="brief-item-text">
-                      <strong>{board.title}</strong>：{board.syncSummary || board.notes || '有新信息待同步'}
+                      <strong>{entry.boardTitle}</strong> · {entry.detailText}
                     </span>
                   </div>
-                  <span className="brief-item-meta">查看 →</span>
+                  <span className="brief-item-meta">{entry.meta}</span>
                 </div>
               ))
             )}

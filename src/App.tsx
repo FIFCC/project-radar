@@ -38,6 +38,18 @@ interface ToastState {
 function findContextTarget(el: EventTarget | null, x: number, y: number): ContextTarget | null {
   if (!(el instanceof Element)) return null;
 
+  const subEl = el.closest<HTMLElement>('[data-ctx="subnode"]');
+  if (subEl?.dataset.boardId && subEl.dataset.nodeId && subEl.dataset.subId) {
+    return {
+      type: 'subnode',
+      boardId: subEl.dataset.boardId,
+      nodeId: subEl.dataset.nodeId,
+      subId: subEl.dataset.subId,
+      x,
+      y
+    };
+  }
+
   const nodeEl = el.closest<HTMLElement>('[data-ctx="node"]');
   if (nodeEl?.dataset.boardId && nodeEl.dataset.nodeId) {
     return {
@@ -54,6 +66,8 @@ function findContextTarget(el: EventTarget | null, x: number, y: number): Contex
     return {
       type: 'brief',
       boardId: briefEl.dataset.boardId,
+      nodeId: briefEl.dataset.nodeId || undefined,
+      subId: briefEl.dataset.subId || undefined,
       briefKind: briefEl.dataset.briefKind === 'sync' ? 'sync' : 'watch',
       x,
       y
@@ -536,6 +550,78 @@ export function App() {
     [patchBoard]
   );
 
+  const handleToggleNodeSync = useCallback(
+    (boardId: string, nodeId: string) => {
+      const targetBoard = workspace.boards.find((b) => b.id === boardId);
+      const targetNode = targetBoard?.nodes.find((n) => n.id === nodeId);
+      const nextVal = !targetNode?.needSync;
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, needSync: nextVal } : n))
+      }));
+      notify(nextVal ? '已将该节点加入首页「需同步信息」' : '已从首页「需同步信息」移出');
+    },
+    [workspace.boards, patchBoard, notify]
+  );
+
+  const handleToggleSubNodeSync = useCallback(
+    (boardId: string, nodeId: string, subId: string) => {
+      const targetBoard = workspace.boards.find((b) => b.id === boardId);
+      const targetNode = targetBoard?.nodes.find((n) => n.id === nodeId);
+      const targetSub = targetNode?.subNodes?.find((s) => s.id === subId);
+      const nextVal = !targetSub?.needSync;
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                subNodes: (n.subNodes ?? []).map((s) =>
+                  s.id === subId ? { ...s, needSync: nextVal } : s
+                )
+              }
+            : n
+        )
+      }));
+      notify(nextVal ? '已将该小交付加入首页「需同步信息」' : '已从首页「需同步信息」移出');
+    },
+    [workspace.boards, patchBoard, notify]
+  );
+
+  const handleClearNeedSync = useCallback(
+    (boardId: string, nodeId?: string, subId?: string) => {
+      const nowIso = new Date().toISOString();
+      if (nodeId && subId) {
+        patchBoard(boardId, (b) => ({
+          ...b,
+          updatedAt: nowIso,
+          nodes: b.nodes.map((n) =>
+            n.id === nodeId
+              ? {
+                  ...n,
+                  subNodes: (n.subNodes ?? []).map((s) =>
+                    s.id === subId ? { ...s, needSync: false } : s
+                  )
+                }
+              : n
+          )
+        }));
+      } else if (nodeId) {
+        patchBoard(boardId, (b) => ({
+          ...b,
+          updatedAt: nowIso,
+          nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, needSync: false } : n))
+        }));
+      } else {
+        patchBoard(boardId, (b) => ({ ...b, needSync: false, updatedAt: nowIso }));
+      }
+      notify('已标记为已同步并移出首页');
+    },
+    [patchBoard, notify]
+  );
+
   const handleAdvanceCycle = useCallback(
     (boardId: string) => {
       const target = workspace.boards.find((b) => b.id === boardId);
@@ -989,13 +1075,13 @@ export function App() {
         onToggleArchive={handleToggleArchive}
         onDeleteBoard={handleDeleteBoard}
         onToggleNodeDone={handleToggleNodeDone}
+        onToggleNodeSync={handleToggleNodeSync}
+        onToggleSubNodeDone={handleToggleSubNodeDone}
+        onToggleSubNodeSync={handleToggleSubNodeSync}
         onStartRenameNode={(boardId, nodeId) => setRenamingNode({ boardId, nodeId })}
         onDeleteNode={handleDeleteNode}
         onFocusBoard={handleFocusBoard}
-        onClearNeedSync={(boardId) => {
-          patchBoard(boardId, (b) => ({ ...b, needSync: false, updatedAt: new Date().toISOString() }));
-          notify('已移出「需要同步的信息」');
-        }}
+        onClearNeedSync={handleClearNeedSync}
       />
 
       {/* 原地更新跟进轻浮层 */}

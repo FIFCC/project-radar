@@ -6,7 +6,16 @@ export type ContextTarget =
   | { type: 'category'; catId: string; x: number; y: number }
   | { type: 'board'; boardId: string; x: number; y: number }
   | { type: 'node'; boardId: string; nodeId: string; x: number; y: number }
-  | { type: 'brief'; boardId: string; briefKind: 'watch' | 'sync'; x: number; y: number };
+  | { type: 'subnode'; boardId: string; nodeId: string; subId: string; x: number; y: number }
+  | {
+      type: 'brief';
+      boardId: string;
+      nodeId?: string;
+      subId?: string;
+      briefKind: 'watch' | 'sync';
+      x: number;
+      y: number;
+    };
 
 interface ContextMenuProps {
   target: ContextTarget | null;
@@ -26,10 +35,13 @@ interface ContextMenuProps {
   onToggleArchive: (boardId: string) => void;
   onDeleteBoard: (boardId: string) => void;
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
+  onToggleNodeSync: (boardId: string, nodeId: string) => void;
+  onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
+  onToggleSubNodeSync: (boardId: string, nodeId: string, subId: string) => void;
   onStartRenameNode: (boardId: string, nodeId: string) => void;
   onDeleteNode: (boardId: string, nodeId: string) => void;
   onFocusBoard: (boardId: string) => void;
-  onClearNeedSync: (boardId: string) => void;
+  onClearNeedSync: (boardId: string, nodeId?: string, subId?: string) => void;
 }
 
 export function ContextMenu({
@@ -50,6 +62,9 @@ export function ContextMenu({
   onToggleArchive,
   onDeleteBoard,
   onToggleNodeDone,
+  onToggleNodeSync,
+  onToggleSubNodeDone,
+  onToggleSubNodeSync,
   onStartRenameNode,
   onDeleteNode,
   onFocusBoard,
@@ -280,6 +295,16 @@ export function ContextMenu({
           className="ctx-item"
           onClick={() => {
             onClose();
+            onToggleNodeSync(board.id, node.id);
+          }}
+        >
+          <span>{node.needSync ? '移出「需同步信息」' : '加入首页「需同步信息」'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
             onStartRenameNode(board.id, node.id);
           }}
         >
@@ -295,6 +320,48 @@ export function ContextMenu({
           }}
         >
           <span>删除此节点</span>
+        </button>
+      </>
+    );
+  } else if (target.type === 'subnode') {
+    const board = boards.find((b) => b.id === target.boardId);
+    const node = board?.nodes.find((n) => n.id === target.nodeId);
+    const sub = node?.subNodes?.find((s) => s.id === target.subId);
+    if (!board || !node || !sub) return null;
+
+    content = (
+      <>
+        <div className="ctx-header">小交付：{sub.name}</div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleSubNodeDone(board.id, node.id, sub.id);
+          }}
+        >
+          <span>{sub.done ? '取消完成标记' : '标记为已完成'}</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleSubNodeSync(board.id, node.id, sub.id);
+          }}
+        >
+          <span>{sub.needSync ? '移出「需同步信息」' : '加入首页「需同步信息」'}</span>
+        </button>
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onOpenDetail(board.id);
+          }}
+        >
+          <span>打开项目详细页</span>
         </button>
       </>
     );
@@ -331,7 +398,7 @@ export function ContextMenu({
           className="ctx-item"
           onClick={() => {
             onClose();
-            onOpenFollowup(board.id, activeNode?.id ?? '', target.x, target.y);
+            onOpenFollowup(board.id, target.nodeId || activeNode?.id || '', target.x, target.y);
           }}
         >
           <span>更新跟进状态</span>
@@ -344,7 +411,7 @@ export function ContextMenu({
               className="ctx-item"
               onClick={() => {
                 onClose();
-                onClearNeedSync(board.id);
+                onClearNeedSync(board.id, target.nodeId, target.subId);
               }}
             >
               <span>标记为已同步（移出）</span>
