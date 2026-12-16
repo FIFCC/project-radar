@@ -1,4 +1,4 @@
-import type { AiConfig, AiParsedProject, BoardItem } from '../types/board';
+import type { AiConfig, AiParsedProject, BoardItem, DocumentAiResult } from '../types/board';
 
 export interface AiPreset {
   id: string;
@@ -14,35 +14,35 @@ export const AI_PRESETS: AiPreset[] = [
     label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
     defaultModel: 'deepseek-chat',
-    hint: '国内直连稳定，性价比高'
+    hint: '国内直连稳定，适合文字版 PDF 与聊天记录解析（纯文本模型）'
   },
   {
     id: 'qwen',
     label: '通义千问 (阿里云)',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen-plus',
-    hint: '阿里云百炼 OpenAI 兼容模式'
+    defaultModel: 'qwen-vl-max',
+    hint: '支持看图！qwen-vl-max / qwen-vl-plus 可直接识别扫描版合同 PDF'
   },
   {
     id: 'doubao',
     label: '豆包 (火山方舟)',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    defaultModel: 'doubao-1-5-pro-32k-250115',
-    hint: '模型名请填写你的推理接入点 ID 或模型名'
+    defaultModel: 'doubao-1-5-vision-pro-32k-250115',
+    hint: '选择视觉模型推理接入点可直接识别扫描件 PDF'
   },
   {
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4o-mini',
-    hint: '官方 OpenAI 接口'
+    hint: '支持看图，可直接识别扫描版合同 PDF'
   },
   {
     id: 'gemini',
     label: 'Gemini (OpenAI 兼容)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-2.5-flash',
-    hint: 'Google AI Studio OpenAI 兼容接口'
+    hint: '支持看图且长文档能力强，非常适合读扫描版合同'
   },
   {
     id: 'custom',
@@ -59,7 +59,7 @@ function normalizeEndpoint(baseUrl: string): string {
   return `${trimmed}/chat/completions`;
 }
 
-function extractJsonObject(text: string): AiParsedProject {
+function extractJsonObject<T>(text: string): T {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1] : text;
   const start = candidate.indexOf('{');
@@ -67,7 +67,7 @@ function extractJsonObject(text: string): AiParsedProject {
   if (start === -1 || end === -1 || end <= start) {
     throw new Error('模型返回内容中未找到合法 JSON');
   }
-  return JSON.parse(candidate.slice(start, end + 1)) as AiParsedProject;
+  return JSON.parse(candidate.slice(start, end + 1)) as T;
 }
 
 export async function parseTextWithAi(
@@ -153,7 +153,124 @@ export async function parseTextWithAi(
   if (!content) {
     throw new Error('模型未返回有效文本');
   }
-  return extractJsonObject(content);
+  return extractJsonObject<AiParsedProject>(content);
+}
+
+export async function parseDocumentWithAi(
+  config: AiConfig,
+  payload:
+    | { mode: 'text'; fileName: string; text: string }
+    | { mode: 'vision'; fileName: string; images: Array<{ pageNumber: number; dataUrl: string }> },
+  existingBoard?: BoardItem
+): Promise<DocumentAiResult> {
+  if (!config.baseUrl.trim() || !config.apiKey.trim() || !config.model.trim()) {
+    throw new Error('请先在左侧「同步与设置」中填写 AI 接口地址、API Key 和模型名称');
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const systemPrompt = [
+    '你是一位资深商业项目协调与合同梳理助手。请阅读用户提供的合同、方案或交付报告，精准提取核心条款与进度节点。',
+    `今天日期是 ${today}。若合同中给出相对时间或省略年份，请尽量折算为 YYYY-MM-DD 格式；无法确定的日期留空字符串。`,
+    '严格只输出一个 JSON 对象，不要包含额外解释，结构如下：',
+    '{',
+    '  "fileSummary": "一句话概括这份文件的核心内容（30字以内）",',
+    '  "contractInfo": {',
+    '    "counterparty": "合作方/甲方/乙方名称（没有则留空）",',
+    '    "summary": "合作标的与核心范围概述",',
+    '    "keyDates": "合同约定的关键时间节点与周期要求",',
+    '    "paymentTerms": "合同金额/付款比例/开票或回款条件（无则留空）",',
+    '    "deliverablesSummary": "所有交付物清单与验收标准",',
+    '    "risksAndNotes": "违约责任、保密要求、易扯皮或需重点盯防的注意事项"',
+    '  },',
+    '  "suggestedTitle": "建议的项目简称（若原项目已有名称则可留空）",',
+    '  "suggestedStartDate": "YYYY-MM-DD 或空字符串",',
+    '  "suggestedDdlDate": "总截止日期 YYYY-MM-DD 或空字符串",',
+    '  "suggestedDeliverables": "适合填进项目交付内容栏的精简清单",',
+    '  "suggestedNotes": "适合填进项目注意事项栏的关键提醒",',
+    '  "suggestedNodes": [',
+    '    {',
+    '      "name": "阶段节点名称（按交付先后排序）",',
+    '      "dueDate": "YYYY-MM-DD 或空字符串",',
+    '      "followup": "该阶段主要需对接/跟进对象（如客户确认、法务盖章、内部交付）",',
+    '      "subNodes": [{ "name": "该阶段下的具体小交付物" }]',
+    '    }',
+    '  ]',
+    '}'
+  ].join('\n');
+
+  const contextHint = existingBoard?.title?.trim()
+    ? `当前项目名称：${existingBoard.title}。文件名：${payload.fileName}。`
+    : `文件名：${payload.fileName}。`;
+
+  const userContent =
+    payload.mode === 'text'
+      ? `${contextHint}\n\n以下是文件内容：\n${payload.text}`
+      : [
+          {
+            type: 'text',
+            text: `${contextHint}以下是该文件的 ${payload.images.length} 页扫描画面（页码：${payload.images
+              .map((i) => i.pageNumber)
+              .join('、')}），请识别内容并严格按 JSON 输出。`
+          },
+          ...payload.images.map((img) => ({
+            type: 'image_url',
+            image_url: { url: img.dataUrl }
+          }))
+        ];
+
+  const res = await fetch(normalizeEndpoint(config.baseUrl), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey.trim()}`
+    },
+    body: JSON.stringify({
+      model: config.model.trim(),
+      temperature: 0.15,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent }
+      ]
+    })
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    const hint =
+      payload.mode === 'vision' && (res.status === 400 || res.status === 422)
+        ? '（提示：扫描件需要支持看图的视觉模型，如 qwen-vl-max / gemini-2.5-flash / gpt-4o-mini）'
+        : '';
+    throw new Error(`接口请求失败 (${res.status}) ${hint}：${errBody.slice(0, 140) || res.statusText}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('模型未返回有效文本');
+  }
+
+  const parsed = extractJsonObject<DocumentAiResult>(content);
+  return {
+    fileSummary: parsed.fileSummary || '',
+    contractInfo: {
+      counterparty: parsed.contractInfo?.counterparty || '',
+      summary: parsed.contractInfo?.summary || '',
+      keyDates: parsed.contractInfo?.keyDates || '',
+      paymentTerms: parsed.contractInfo?.paymentTerms || '',
+      deliverablesSummary: parsed.contractInfo?.deliverablesSummary || '',
+      risksAndNotes: parsed.contractInfo?.risksAndNotes || '',
+      sourceFileName: payload.fileName,
+      updatedAt: new Date().toISOString()
+    },
+    suggestedTitle: parsed.suggestedTitle,
+    suggestedStartDate: parsed.suggestedStartDate,
+    suggestedDdlDate: parsed.suggestedDdlDate,
+    suggestedDeliverables: parsed.suggestedDeliverables,
+    suggestedNotes: parsed.suggestedNotes,
+    suggestedNodes: Array.isArray(parsed.suggestedNodes) ? parsed.suggestedNodes : []
+  };
 }
 
 export async function testAiConnection(config: AiConfig): Promise<string> {

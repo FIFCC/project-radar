@@ -81,10 +81,18 @@ export function getCurrentFollowup(board: BoardItem): string {
 }
 
 export function isBlankBoard(board: BoardItem): boolean {
+  const hasContract = Boolean(
+    board.contractInfo &&
+      (board.contractInfo.counterparty.trim() ||
+        board.contractInfo.summary.trim() ||
+        board.contractInfo.deliverablesSummary.trim())
+  );
   return (
     !board.title.trim() &&
     !board.deliverables.trim() &&
     !board.notes.trim() &&
+    !hasContract &&
+    (!board.attachments || board.attachments.length === 0) &&
     board.nodes.every((n) => !n.name.trim())
   );
 }

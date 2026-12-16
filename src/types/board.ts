@@ -26,6 +26,32 @@ export interface RecurrenceRule {
   remindDaysBefore?: number; // 提前几天开始提醒（默认 3 天）
 }
 
+export type AttachmentCategory = 'contract' | 'deliverable' | 'other';
+
+/** 附件元数据（随 JSON 双端同步；PDF/图片原件二进制仅保留在当前设备本机 IndexedDB） */
+export interface ProjectAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: AttachmentCategory;
+  addedAt: string;
+  pageCount?: number;
+  summary?: string;
+}
+
+/** 固定沉淀在项目详情里的合同/资料核心信息栏（双端同步、可随时编辑） */
+export interface ContractInfo {
+  counterparty: string; // 合作方 / 甲方 / 乙方
+  summary: string; // 合作概述 / 核心标的
+  keyDates: string; // 关键时间约定与里程碑
+  paymentTerms: string; // 付款条件 / 比例 / 开票节点
+  deliverablesSummary: string; // 交付物与验收标准
+  risksAndNotes: string; // 违约风险、保密与特别约束
+  sourceFileName?: string;
+  updatedAt?: string;
+}
+
 export interface BoardItem {
   id: string;
   workspaceId: string;
@@ -41,6 +67,8 @@ export interface BoardItem {
   collapsed: boolean;
   deliverables: string;
   notes: string;
+  contractInfo?: ContractInfo;
+  attachments?: ProjectAttachment[];
   nodes: ProjectNode[];
   createdAt: string;
   updatedAt: string;
@@ -92,5 +120,21 @@ export interface AiParsedProject {
     followup?: string;
     done?: boolean;
     subNodes?: Array<{ name: string; done?: boolean }>;
+  }>;
+}
+
+export interface DocumentAiResult {
+  fileSummary: string;
+  contractInfo: ContractInfo;
+  suggestedTitle?: string;
+  suggestedStartDate?: string;
+  suggestedDdlDate?: string;
+  suggestedDeliverables?: string;
+  suggestedNotes?: string;
+  suggestedNodes?: Array<{
+    name: string;
+    dueDate?: string;
+    followup?: string;
+    subNodes?: Array<{ name: string }>;
   }>;
 }

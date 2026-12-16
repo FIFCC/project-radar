@@ -18,6 +18,7 @@ import {
 import { parseTextWithAi } from '../services/aiService';
 import { createId } from '../services/storage';
 import { DatePickerField } from './DatePickerField';
+import { ProjectDocsSection } from './ProjectDocsSection';
 
 interface DetailViewProps {
   board: BoardItem;
@@ -539,6 +540,15 @@ export function DetailView({
               />
             </div>
           )}
+
+          {/* 合同核心信息栏与本机项目资料档案 */}
+          <ProjectDocsSection
+            board={board}
+            aiConfig={aiConfig}
+            onPatchBoard={onPatchBoard}
+            onOpenSettings={onOpenSettings}
+            onNotify={onNotify}
+          />
 
           {/* 时间节点 + 细分小交付（末尾自动弹出空位，回车跳下一行） */}
           <div className="field-block">
