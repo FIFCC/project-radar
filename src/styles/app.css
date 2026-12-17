@@ -294,8 +294,21 @@ select {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  max-height: 104px;
+  max-height: 240px;
   overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: #d0d7de transparent;
+}
+.brief-list::-webkit-scrollbar {
+  width: 5px;
+}
+.brief-list::-webkit-scrollbar-thumb {
+  background: #d0d7de;
+  border-radius: 999px;
+}
+.brief-grid.expanded-all .brief-list {
+  max-height: 55vh;
 }
 
 .brief-item {

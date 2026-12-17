@@ -38,6 +38,7 @@ interface SyncBriefEntry {
 
 export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [expandedAll, setExpandedAll] = useState(false);
   const [mobileTab, setMobileTab] = useState<'watch' | 'sync'>('watch');
 
   const activeBoards = boards.filter((b) => !b.archived && b.title.trim().length > 0);
@@ -175,12 +176,23 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             </button>
           </div>
         </div>
-        <button type="button" className="btn-ghost" onClick={() => setCollapsed((v) => !v)}>
-          {collapsed ? '展开' : '收起'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {!collapsed && (watchEntries.length > 4 || syncEntries.length > 4) && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setExpandedAll((v) => !v)}
+            >
+              {expandedAll ? '适中高度' : '展开全部'}
+            </button>
+          )}
+          <button type="button" className="btn-ghost" onClick={() => setCollapsed((v) => !v)}>
+            {collapsed ? '展开' : '收起'}
+          </button>
+        </div>
       </div>
 
-      <div className={`brief-grid ${collapsed ? 'hidden' : ''}`}>
+      <div className={`brief-grid ${collapsed ? 'hidden' : ''} ${expandedAll ? 'expanded-all' : ''}`}>
         <div className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要盯的进度</span>
