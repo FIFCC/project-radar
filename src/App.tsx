@@ -1449,6 +1449,14 @@ export function App() {
                 : '已同步'}
             </span>
           </button>
+          <button
+            type="button"
+            className="sync-pill"
+            title="打开同步与设置"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <span>设置</span>
+          </button>
           <span className="mobile-count-badge">{activeBoardCount} 项</span>
         </div>
       </header>
