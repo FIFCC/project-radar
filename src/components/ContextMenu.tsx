@@ -47,6 +47,7 @@ interface ContextMenuProps {
   onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
   onToggleSubNodeWatch: (boardId: string, nodeId: string, subId: string) => void;
   onToggleSubNodeSync: (boardId: string, nodeId: string, subId: string) => void;
+  onSetSubNodeDueDate: (boardId: string, nodeId: string, subId: string, dueDate: string) => void;
   onStartRenameNode: (boardId: string, nodeId: string) => void;
   onDeleteNode: (boardId: string, nodeId: string) => void;
   onFocusBoard: (boardId: string) => void;
@@ -90,6 +91,7 @@ export function ContextMenu({
   onToggleSubNodeDone,
   onToggleSubNodeWatch,
   onToggleSubNodeSync,
+  onSetSubNodeDueDate,
   onStartRenameNode,
   onDeleteNode,
   onFocusBoard,
@@ -447,6 +449,17 @@ export function ContextMenu({
     const node = board?.nodes.find((n) => n.id === target.nodeId);
     const sub = node?.subNodes?.find((s) => s.id === target.subId);
     if (!board || !node || !sub) return null;
+    const today = new Date();
+    const addD = (n: number) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
+      return toYmd(d);
+    };
+    const datePresets: Array<[string, string]> = [
+      ['无', ''],
+      ['今天', addD(0)],
+      ['明天', addD(1)],
+      ['3天后', addD(3)]
+    ];
 
     content = (
       <>
@@ -491,6 +504,25 @@ export function ContextMenu({
         >
           <span>{sub.needSync ? '移出「需同步信息」' : '加入首页「需同步信息」'}</span>
         </button>
+        <div className="ctx-sep" />
+        <div className="ctx-sub-row">
+          <span>时间点</span>
+          <div className="status-picks">
+            {datePresets.map(([label, ymd]) => (
+              <button
+                key={label}
+                type="button"
+                className={`status-pick ${(sub.dueDate || '') === ymd ? 'active' : ''}`}
+                onClick={() => {
+                  onSetSubNodeDueDate(board.id, node.id, sub.id, ymd);
+                  onClose();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="ctx-sep" />
         <button
           type="button"

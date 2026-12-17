@@ -199,7 +199,16 @@ export function advanceBoardToNextCycle(board: BoardItem): BoardItem {
         done: false,
         dueDate: nextNodeDue,
         followupUpdatedAt: nowIso,
-        subNodes: node.subNodes?.map((s) => ({ ...s, done: false }))
+        subNodes: node.subNodes?.map((s) => {
+          let nextSubDue = s.dueDate;
+          const parsedSubDue = s.dueDate ? parseYmd(s.dueDate) : null;
+          if (parsedSubDue && deltaDays > 0) {
+            const shiftedSub = new Date(parsedSubDue);
+            shiftedSub.setDate(shiftedSub.getDate() + deltaDays);
+            nextSubDue = toYmd(shiftedSub);
+          }
+          return { ...s, done: false, dueDate: nextSubDue };
+        })
       };
     })
   };

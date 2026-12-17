@@ -159,6 +159,12 @@ export function BriefSection({
       for (const sub of getValidSubNodes(node)) {
         if (sub.needWatch && !sub.done) {
           hasPinnedSubOrNode = true;
+          const dueLabel = sub.dueDate ? formatShortDate(sub.dueDate) : '';
+          const noteText = sub.followup?.trim() || node.followup.trim();
+          const meta =
+            dueLabel && noteText
+              ? `${dueLabel} · ${noteText}`
+              : noteText || dueLabel || '重点盯';
           watchEntries.push({
             key: `watch:${board.id}:${node.id}:${sub.id}`,
             boardId: board.id,
@@ -166,7 +172,7 @@ export function BriefSection({
             subId: sub.id,
             dotLevel: health.level === 'red' ? 'red' : 'yellow',
             displayText: `${board.title} · ${node.name} / ${sub.name}`,
-            meta: sub.followup?.trim() || node.followup.trim() || '重点盯',
+            meta,
             priority: health.level === 'red' ? 0 : 1
           });
         }
@@ -225,6 +231,7 @@ export function BriefSection({
       for (const sub of getValidSubNodes(node)) {
         if (sub.needSync) {
           hasGranularSync = true;
+          const dueLabel = sub.dueDate ? formatShortDate(sub.dueDate) : '';
           syncEntries.push({
             key: `${board.id}:${node.id}:${sub.id}`,
             boardId: board.id,
@@ -232,7 +239,9 @@ export function BriefSection({
             subId: sub.id,
             prefix: board.title,
             detailText: `${node.name} / ${sub.name}`,
-            meta: sub.followup?.trim() || (sub.done ? '已完成待同步' : '小交付')
+            meta:
+              sub.followup?.trim() ||
+              (sub.done ? '已完成待同步' : dueLabel ? `截止 ${dueLabel}` : '小交付')
           });
         }
       }

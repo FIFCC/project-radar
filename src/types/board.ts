@@ -5,6 +5,7 @@ export interface SubNode {
   id: string;
   name: string;
   done: boolean;
+  dueDate?: string; // YYYY-MM-DD or ''
   followup?: string;
   followupUpdatedAt?: string;
   needWatch?: boolean;

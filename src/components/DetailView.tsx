@@ -868,6 +868,23 @@ export function DetailView({
                                 }}
                               />
                               {!isBlankSub ? (
+                                <DatePickerField
+                                  mode="node"
+                                  compact
+                                  emptyText="选时间"
+                                  value={
+                                    sub.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(sub.dueDate)
+                                      ? sub.dueDate
+                                      : ''
+                                  }
+                                  onChange={(ymd) =>
+                                    updateSubNode(node.id, sub.id, { dueDate: ymd })
+                                  }
+                                />
+                              ) : (
+                                <span />
+                              )}
+                              {!isBlankSub ? (
                                 <input
                                   className="sub-followup-input"
                                   placeholder="跟进备注（可选）"

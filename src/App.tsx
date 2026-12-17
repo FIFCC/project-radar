@@ -671,6 +671,27 @@ export function App() {
     [workspace.boards, patchBoard, notify]
   );
 
+  const handleSetSubNodeDueDate = useCallback(
+    (boardId: string, nodeId: string, subId: string, dueDate: string) => {
+      patchBoard(boardId, (b) => ({
+        ...b,
+        updatedAt: new Date().toISOString(),
+        nodes: b.nodes.map((n) =>
+          n.id === nodeId
+            ? {
+                ...n,
+                subNodes: (n.subNodes ?? []).map((s) =>
+                  s.id === subId ? { ...s, dueDate } : s
+                )
+              }
+            : n
+        )
+      }));
+      notify(dueDate ? `小交付时间点已设为 ${dueDate}` : '已清除小交付时间点');
+    },
+    [patchBoard, notify]
+  );
+
   const handleToggleSubNodeSync = useCallback(
     (boardId: string, nodeId: string, subId: string) => {
       const targetBoard = workspace.boards.find((b) => b.id === boardId);
@@ -1568,6 +1589,7 @@ export function App() {
         onToggleSubNodeDone={handleToggleSubNodeDone}
         onToggleSubNodeWatch={handleToggleSubNodeWatch}
         onToggleSubNodeSync={handleToggleSubNodeSync}
+        onSetSubNodeDueDate={handleSetSubNodeDueDate}
         onStartRenameNode={(boardId, nodeId) => setRenamingNode({ boardId, nodeId })}
         onDeleteNode={handleDeleteNode}
         onFocusBoard={handleFocusBoard}

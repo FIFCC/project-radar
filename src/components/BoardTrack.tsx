@@ -497,6 +497,11 @@ export function BoardTrack({
                                                     {sub.needSync && (
                                                       <span className="sync-mini-tag">待同步</span>
                                                     )}
+                                                    {sub.dueDate && (
+                                                      <span className="board-sub-time">
+                                                        {formatShortDate(sub.dueDate)}
+                                                      </span>
+                                                    )}
                                                   </div>
                                                   {!sub.done && sub.followup?.trim() && (
                                                     <div
