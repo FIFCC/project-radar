@@ -93,8 +93,8 @@ export function BriefSection({
   onClearDoneQuickTasks
 }: BriefSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [expandedAll, setExpandedAll] = useState(false);
   const [mobileTab, setMobileTab] = useState<'watch' | 'sync' | 'quick'>('watch');
+  const [popupKind, setPopupKind] = useState<'watch' | 'sync' | 'quick' | null>(null);
 
   const [quickDraft, setQuickDraft] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
@@ -103,6 +103,17 @@ export function BriefSection({
   const [highlightQuickId, setHighlightQuickId] = useState<string | null>(null);
 
   const renameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!popupKind) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.ctx-menu, .popover')) return;
+      setPopupKind(null);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [popupKind]);
 
   useEffect(() => {
     if (renamingQuickTaskId) {
@@ -258,8 +269,12 @@ export function BriefSection({
     }
   }
 
-  const focusQuickTask = (taskId: string) => {
-    setMobileTab('quick');
+  const focusQuickTask = (taskId: string, inPopup = false) => {
+    if (inPopup) {
+      setPopupKind('quick');
+    } else {
+      setMobileTab('quick');
+    }
     setHighlightQuickId(taskId);
     window.setTimeout(() => setHighlightQuickId(null), 1300);
   };
@@ -276,8 +291,204 @@ export function BriefSection({
     ...quickTasks.filter((t) => t.done)
   ];
 
-  const showExpandAllBtn =
-    !collapsed && (watchEntries.length > 4 || syncEntries.length > 4 || quickTasks.length > 4);
+  const renderWatchItems = (inPopup = false) =>
+    watchEntries.length === 0 ? (
+      <div className="brief-empty">暂无紧迫事项</div>
+    ) : (
+      watchEntries.map((entry) => (
+        <div
+          key={entry.key}
+          className="brief-item"
+          data-ctx="brief"
+          data-board-id={entry.boardId || ''}
+          data-node-id={entry.nodeId || ''}
+          data-sub-id={entry.subId || ''}
+          data-quick-id={entry.quickTaskId || ''}
+          data-brief-kind="watch"
+          onClick={() => {
+            if (entry.boardId) {
+              if (inPopup) setPopupKind(null);
+              onFocusBoard(entry.boardId);
+            } else if (entry.quickTaskId) {
+              focusQuickTask(entry.quickTaskId, inPopup);
+            }
+          }}
+        >
+          <div className="brief-item-left">
+            <span className={`s-dot ${entry.dotLevel}`} />
+            <span className="brief-item-text">{entry.displayText}</span>
+          </div>
+          <span className="brief-item-meta">{entry.meta}</span>
+        </div>
+      ))
+    );
+
+  const renderSyncItems = (inPopup = false) =>
+    syncEntries.length === 0 ? (
+      <div className="brief-empty">暂无待同步信息</div>
+    ) : (
+      syncEntries.map((entry) => (
+        <div
+          key={entry.key}
+          className="brief-item"
+          data-ctx="brief"
+          data-board-id={entry.boardId || ''}
+          data-node-id={entry.nodeId || ''}
+          data-sub-id={entry.subId || ''}
+          data-quick-id={entry.quickTaskId || ''}
+          data-brief-kind="sync"
+          onClick={() => {
+            if (entry.boardId) {
+              if (inPopup) setPopupKind(null);
+              onFocusBoard(entry.boardId);
+            } else if (entry.quickTaskId) {
+              focusQuickTask(entry.quickTaskId, inPopup);
+            }
+          }}
+        >
+          <div className="brief-item-left">
+            <span className="s-dot gray" />
+            <span className="brief-item-text">
+              <strong>{entry.prefix}</strong> · {entry.detailText}
+            </span>
+          </div>
+          <span className="brief-item-meta">{entry.meta}</span>
+        </div>
+      ))
+    );
+
+  const renderQuickInputBar = () => (
+    <div className="quick-input-bar">
+      <input
+        className="quick-add-input"
+        placeholder="+ 记一件零碎小事，回车新建…"
+        value={quickDraft}
+        onChange={(e) => setQuickDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submitQuickTask();
+          }
+        }}
+      />
+      {quickDraft.trim() && (
+        <button type="button" className="quick-add-btn" onClick={submitQuickTask}>
+          添加
+        </button>
+      )}
+    </div>
+  );
+
+  const renderQuickItems = () =>
+    sortedQuickTasks.length === 0 ? (
+      <div className="brief-empty">零碎小事随手记在这里，不必新开项目</div>
+    ) : (
+      sortedQuickTasks.map((task) => {
+        const isRenaming = renamingQuickTaskId === task.id;
+        return (
+          <div
+            key={task.id}
+            draggable={!isRenaming}
+            className={[
+              'quick-task-row',
+              task.done ? 'done' : '',
+              highlightQuickId === task.id ? 'highlight' : '',
+              dragQuickId === task.id ? 'is-dragging' : '',
+              overQuickId === task.id && dragQuickId !== task.id ? 'drag-over-top' : ''
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            data-ctx="quicktask"
+            data-quick-id={task.id}
+            onDragStart={(e) => {
+              setDragQuickId(task.id);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', `qt:${task.id}`);
+            }}
+            onDragOver={(e) => {
+              if (!dragQuickId || dragQuickId === task.id) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              setOverQuickId(task.id);
+            }}
+            onDragLeave={() => {
+              if (overQuickId === task.id) setOverQuickId(null);
+            }}
+            onDrop={(e) => {
+              if (!dragQuickId) return;
+              e.preventDefault();
+              if (dragQuickId !== task.id) onReorderQuickTasks(dragQuickId, task.id);
+              setDragQuickId(null);
+              setOverQuickId(null);
+            }}
+            onDragEnd={() => {
+              setDragQuickId(null);
+              setOverQuickId(null);
+            }}
+          >
+            {isRenaming ? (
+              <input
+                ref={renameRef}
+                className="inline-rename-input"
+                value={renameDraft}
+                onChange={(e) => setRenameDraft(e.target.value)}
+                onBlur={() => onCommitRenameQuickTask(task.id, renameDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onCommitRenameQuickTask(task.id, renameDraft);
+                  if (e.key === 'Escape') onCancelRenameQuickTask();
+                }}
+              />
+            ) : (
+              <>
+                <div
+                  className="quick-task-main"
+                  onClick={() => onToggleQuickTaskDone(task.id)}
+                >
+                  <span className="board-sub-check">{task.done ? '✓' : '○'}</span>
+                  <div className="quick-task-texts">
+                    <span className="quick-task-title">{task.title}</span>
+                    {!task.done && (task.followup?.trim() || task.dueDate) && (
+                      <span className="quick-task-sub">
+                        {task.dueDate ? formatShortDate(task.dueDate) : ''}
+                        {task.dueDate && task.followup?.trim() ? ' · ' : ''}
+                        {task.followup?.trim() ? task.followup : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="quick-task-actions">
+                  {!task.done && (
+                    <button
+                      type="button"
+                      className={`quick-pin-btn ${task.needWatch ? 'active' : ''}`}
+                      title={task.needWatch ? '移出「需盯进度」' : '转到「需盯进度」'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleQuickTaskWatch(task.id);
+                      }}
+                    >
+                      盯
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`quick-pin-btn ${task.needSync ? 'active' : ''}`}
+                    title={task.needSync ? '移出「需同步信息」' : '转到「需同步信息」'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleQuickTaskSync(task.id);
+                    }}
+                  >
+                    同
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })
+    );
 
   return (
     <section className="brief-section">
@@ -318,13 +529,13 @@ export function BriefSection({
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {showExpandAllBtn && (
+          {!collapsed && (
             <button
               type="button"
-              className="btn-ghost"
-              onClick={() => setExpandedAll((v) => !v)}
+              className="btn-ghost brief-mobile-pop-btn"
+              onClick={() => setPopupKind(mobileTab)}
             >
-              {expandedAll ? '适中高度' : '展开全部'}
+              弹出 ⤢
             </button>
           )}
           <button type="button" className="btn-ghost" onClick={() => setCollapsed((v) => !v)}>
@@ -333,90 +544,50 @@ export function BriefSection({
         </div>
       </div>
 
-      <div
-        className={`brief-grid brief-grid-3 ${collapsed ? 'hidden' : ''} ${
-          expandedAll ? 'expanded-all' : ''
-        }`}
-      >
+      <div className={`brief-grid brief-grid-3 ${collapsed ? 'hidden' : ''}`}>
         {/* 栏 1：需要盯的进度 */}
         <div className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要盯的进度</span>
-            <span>{watchEntries.length} 项</span>
+            <span className="brief-box-tools">
+              <span>{watchEntries.length} 项</span>
+              <button
+                type="button"
+                className="brief-pop-btn"
+                title="弹出查看全部「需要盯的进度」"
+                onClick={() => setPopupKind('watch')}
+              >
+                全部 ⤢
+              </button>
+            </span>
           </div>
-          <div className="brief-list">
-            {watchEntries.length === 0 ? (
-              <div className="brief-empty">暂无紧迫事项</div>
-            ) : (
-              watchEntries.map((entry) => (
-                <div
-                  key={entry.key}
-                  className="brief-item"
-                  data-ctx="brief"
-                  data-board-id={entry.boardId || ''}
-                  data-node-id={entry.nodeId || ''}
-                  data-sub-id={entry.subId || ''}
-                  data-quick-id={entry.quickTaskId || ''}
-                  data-brief-kind="watch"
-                  onClick={() => {
-                    if (entry.boardId) onFocusBoard(entry.boardId);
-                    else if (entry.quickTaskId) focusQuickTask(entry.quickTaskId);
-                  }}
-                >
-                  <div className="brief-item-left">
-                    <span className={`s-dot ${entry.dotLevel}`} />
-                    <span className="brief-item-text">{entry.displayText}</span>
-                  </div>
-                  <span className="brief-item-meta">{entry.meta}</span>
-                </div>
-              ))
-            )}
-          </div>
+          <div className="brief-list">{renderWatchItems(false)}</div>
         </div>
 
         {/* 栏 2：需要同步的信息 */}
         <div className={`brief-box ${mobileTab !== 'sync' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要同步的信息</span>
-            <span>{syncEntries.length} 条</span>
+            <span className="brief-box-tools">
+              <span>{syncEntries.length} 条</span>
+              <button
+                type="button"
+                className="brief-pop-btn"
+                title="弹出查看全部「需要同步的信息」"
+                onClick={() => setPopupKind('sync')}
+              >
+                全部 ⤢
+              </button>
+            </span>
           </div>
-          <div className="brief-list">
-            {syncEntries.length === 0 ? (
-              <div className="brief-empty">暂无待同步信息</div>
-            ) : (
-              syncEntries.map((entry) => (
-                <div
-                  key={entry.key}
-                  className="brief-item"
-                  data-ctx="brief"
-                  data-board-id={entry.boardId || ''}
-                  data-node-id={entry.nodeId || ''}
-                  data-sub-id={entry.subId || ''}
-                  data-quick-id={entry.quickTaskId || ''}
-                  data-brief-kind="sync"
-                  onClick={() => {
-                    if (entry.boardId) onFocusBoard(entry.boardId);
-                    else if (entry.quickTaskId) focusQuickTask(entry.quickTaskId);
-                  }}
-                >
-                  <div className="brief-item-left">
-                    <span className="s-dot gray" />
-                    <span className="brief-item-text">
-                      <strong>{entry.prefix}</strong> · {entry.detailText}
-                    </span>
-                  </div>
-                  <span className="brief-item-meta">{entry.meta}</span>
-                </div>
-              ))
-            )}
-          </div>
+          <div className="brief-list">{renderSyncItems(false)}</div>
         </div>
 
         {/* 栏 3：随手小事速记（随时新建，可一键转到左边两栏） */}
         <div className={`brief-box quick-box ${mobileTab !== 'quick' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>随手小事（速记）</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="brief-box-tools">
               {doneQuickCount > 0 && (
                 <button
                   type="button"
@@ -427,142 +598,82 @@ export function BriefSection({
                 </button>
               )}
               <span>{pendingQuickCount} 待办</span>
+              <button
+                type="button"
+                className="brief-pop-btn"
+                title="弹出查看全部「随手小事」"
+                onClick={() => setPopupKind('quick')}
+              >
+                全部 ⤢
+              </button>
             </span>
           </div>
 
-          <div className="quick-input-bar">
-            <input
-              className="quick-add-input"
-              placeholder="+ 记一件零碎小事，回车新建…"
-              value={quickDraft}
-              onChange={(e) => setQuickDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submitQuickTask();
-                }
-              }}
-            />
-            {quickDraft.trim() && (
-              <button type="button" className="quick-add-btn" onClick={submitQuickTask}>
-                添加
-              </button>
-            )}
-          </div>
-
-          <div className="brief-list">
-            {sortedQuickTasks.length === 0 ? (
-              <div className="brief-empty">零碎小事随手记在这里，不必新开项目</div>
-            ) : (
-              sortedQuickTasks.map((task) => {
-                const isRenaming = renamingQuickTaskId === task.id;
-                return (
-                  <div
-                    key={task.id}
-                    draggable={!isRenaming}
-                    className={[
-                      'quick-task-row',
-                      task.done ? 'done' : '',
-                      highlightQuickId === task.id ? 'highlight' : '',
-                      dragQuickId === task.id ? 'is-dragging' : '',
-                      overQuickId === task.id && dragQuickId !== task.id ? 'drag-over-top' : ''
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    data-ctx="quicktask"
-                    data-quick-id={task.id}
-                    onDragStart={(e) => {
-                      setDragQuickId(task.id);
-                      e.dataTransfer.effectAllowed = 'move';
-                      e.dataTransfer.setData('text/plain', `qt:${task.id}`);
-                    }}
-                    onDragOver={(e) => {
-                      if (!dragQuickId || dragQuickId === task.id) return;
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = 'move';
-                      setOverQuickId(task.id);
-                    }}
-                    onDragLeave={() => {
-                      if (overQuickId === task.id) setOverQuickId(null);
-                    }}
-                    onDrop={(e) => {
-                      if (!dragQuickId) return;
-                      e.preventDefault();
-                      if (dragQuickId !== task.id) onReorderQuickTasks(dragQuickId, task.id);
-                      setDragQuickId(null);
-                      setOverQuickId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragQuickId(null);
-                      setOverQuickId(null);
-                    }}
-                  >
-                    {isRenaming ? (
-                      <input
-                        ref={renameRef}
-                        className="inline-rename-input"
-                        value={renameDraft}
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        onBlur={() => onCommitRenameQuickTask(task.id, renameDraft)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') onCommitRenameQuickTask(task.id, renameDraft);
-                          if (e.key === 'Escape') onCancelRenameQuickTask();
-                        }}
-                      />
-                    ) : (
-                      <>
-                        <div
-                          className="quick-task-main"
-                          onClick={() => onToggleQuickTaskDone(task.id)}
-                        >
-                          <span className="board-sub-check">{task.done ? '✓' : '○'}</span>
-                          <div className="quick-task-texts">
-                            <span className="quick-task-title">{task.title}</span>
-                            {(!task.done && (task.followup?.trim() || task.dueDate)) && (
-                              <span className="quick-task-sub">
-                                {task.dueDate ? formatShortDate(task.dueDate) : ''}
-                                {task.dueDate && task.followup?.trim() ? ' · ' : ''}
-                                {task.followup?.trim() ? task.followup : ''}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="quick-task-actions">
-                          {!task.done && (
-                            <button
-                              type="button"
-                              className={`quick-pin-btn ${task.needWatch ? 'active' : ''}`}
-                              title={task.needWatch ? '移出「需盯进度」' : '转到「需盯进度」'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleQuickTaskWatch(task.id);
-                              }}
-                            >
-                              盯
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={`quick-pin-btn ${task.needSync ? 'active' : ''}`}
-                            title={task.needSync ? '移出「需同步信息」' : '转到「需同步信息」'}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleQuickTaskSync(task.id);
-                            }}
-                          >
-                            同
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+          {renderQuickInputBar()}
+          <div className="brief-list">{renderQuickItems()}</div>
         </div>
       </div>
+
+      {/* 每栏独立弹出浮层：完整浏览与操作，不挤压下方看板空间 */}
+      {popupKind && (
+        <div className="brief-modal-backdrop" onClick={() => setPopupKind(null)}>
+          <div className="modal-card brief-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="brief-modal-tabs">
+                <button
+                  type="button"
+                  className={`brief-tab-btn ${popupKind === 'watch' ? 'active' : ''}`}
+                  onClick={() => setPopupKind('watch')}
+                >
+                  需要盯的进度 ({watchEntries.length})
+                </button>
+                <button
+                  type="button"
+                  className={`brief-tab-btn ${popupKind === 'sync' ? 'active' : ''}`}
+                  onClick={() => setPopupKind('sync')}
+                >
+                  需要同步的信息 ({syncEntries.length})
+                </button>
+                <button
+                  type="button"
+                  className={`brief-tab-btn ${popupKind === 'quick' ? 'active' : ''}`}
+                  onClick={() => setPopupKind('quick')}
+                >
+                  随手小事 ({pendingQuickCount})
+                </button>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {popupKind === 'quick' && doneQuickCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={onClearDoneQuickTasks}
+                  >
+                    清理已完成
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="关闭"
+                  onClick={() => setPopupKind(null)}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-body brief-modal-body">
+              {popupKind === 'quick' && renderQuickInputBar()}
+              <div className="brief-modal-list">
+                {popupKind === 'watch' && renderWatchItems(true)}
+                {popupKind === 'sync' && renderSyncItems(true)}
+                {popupKind === 'quick' && renderQuickItems()}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
