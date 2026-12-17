@@ -4,6 +4,7 @@ import type {
   BoardItem,
   GithubSyncConfig,
   HealthOverride,
+  QuickTask,
   SyncStatus,
   WorkspaceSnapshot
 } from './types/board';
@@ -61,13 +62,24 @@ function findContextTarget(el: EventTarget | null, x: number, y: number): Contex
     };
   }
 
+  const quickEl = el.closest<HTMLElement>('[data-ctx="quicktask"]');
+  if (quickEl?.dataset.quickId) {
+    return {
+      type: 'quicktask',
+      taskId: quickEl.dataset.quickId,
+      x,
+      y
+    };
+  }
+
   const briefEl = el.closest<HTMLElement>('[data-ctx="brief"]');
-  if (briefEl?.dataset.boardId) {
+  if (briefEl && (briefEl.dataset.boardId || briefEl.dataset.quickId)) {
     return {
       type: 'brief',
-      boardId: briefEl.dataset.boardId,
+      boardId: briefEl.dataset.boardId || undefined,
       nodeId: briefEl.dataset.nodeId || undefined,
       subId: briefEl.dataset.subId || undefined,
+      quickTaskId: briefEl.dataset.quickId || undefined,
       briefKind: briefEl.dataset.briefKind === 'sync' ? 'sync' : 'watch',
       x,
       y
@@ -118,6 +130,7 @@ export function App() {
   const [renamingCategoryId, setRenamingCategoryId] = useState<string | null>(null);
   const [renamingBoardId, setRenamingBoardId] = useState<string | null>(null);
   const [renamingNode, setRenamingNode] = useState<{ boardId: string; nodeId: string } | null>(null);
+  const [renamingQuickTaskId, setRenamingQuickTaskId] = useState<string | null>(null);
 
   const [ctxTarget, setCtxTarget] = useState<ContextTarget | null>(null);
   const [followupTarget, setFollowupTarget] = useState<FollowupPopoverTarget | null>(null);
@@ -306,7 +319,9 @@ export function App() {
       if (e.pointerType === 'mouse') return;
       if (
         e.target instanceof Element &&
-        e.target.closest('input, textarea, select, .ctx-menu, .popover, .icon-btn, .followup-edit-link, .collapsed-followup-btn')
+        e.target.closest(
+          'input, textarea, select, .ctx-menu, .popover, .icon-btn, .followup-edit-link, .collapsed-followup-btn, .quick-pin-btn, .quick-add-btn, .quick-clear-link'
+        )
       ) {
         return;
       }
@@ -594,8 +609,26 @@ export function App() {
   );
 
   const handleClearNeedWatch = useCallback(
-    (boardId: string, nodeId?: string, subId?: string) => {
+    (boardId?: string, nodeId?: string, subId?: string, quickTaskId?: string) => {
       const nowIso = new Date().toISOString();
+      if (quickTaskId) {
+        commitWorkspace((prev) => ({
+          ...prev,
+          quickTasks: (prev.quickTasks ?? []).map((t) =>
+            t.id === quickTaskId
+              ? {
+                  ...t,
+                  needWatch: false,
+                  dueDate: t.needWatch ? t.dueDate : '',
+                  updatedAt: nowIso
+                }
+              : t
+          )
+        }));
+        notify('已移出首页「需盯进度」');
+        return;
+      }
+      if (!boardId) return;
       if (nodeId && subId) {
         patchBoard(boardId, (b) => ({
           ...b,
@@ -620,7 +653,7 @@ export function App() {
       }
       notify('已移出首页「需盯进度」');
     },
-    [patchBoard, notify]
+    [commitWorkspace, patchBoard, notify]
   );
 
   const handleToggleNodeSync = useCallback(
@@ -664,8 +697,19 @@ export function App() {
   );
 
   const handleClearNeedSync = useCallback(
-    (boardId: string, nodeId?: string, subId?: string) => {
+    (boardId?: string, nodeId?: string, subId?: string, quickTaskId?: string) => {
       const nowIso = new Date().toISOString();
+      if (quickTaskId) {
+        commitWorkspace((prev) => ({
+          ...prev,
+          quickTasks: (prev.quickTasks ?? []).map((t) =>
+            t.id === quickTaskId ? { ...t, needSync: false, updatedAt: nowIso } : t
+          )
+        }));
+        notify('已标记为已同步并移出首页');
+        return;
+      }
+      if (!boardId) return;
       if (nodeId && subId) {
         patchBoard(boardId, (b) => ({
           ...b,
@@ -692,7 +736,245 @@ export function App() {
       }
       notify('已标记为已同步并移出首页');
     },
-    [patchBoard, notify]
+    [commitWorkspace, patchBoard, notify]
+  );
+
+  // ===== 随手小事（速记）操作 =====
+  const quickTasks = workspace.quickTasks ?? [];
+
+  const handleAddQuickTask = useCallback(
+    (title: string) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      const nowIso = new Date().toISOString();
+      const nextTask: QuickTask = {
+        id: createId('qt'),
+        title: trimmed,
+        done: false,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: [nextTask, ...(prev.quickTasks ?? [])]
+      }));
+    },
+    [commitWorkspace]
+  );
+
+  const handleToggleQuickTaskDone = useCallback(
+    (taskId: string) => {
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId ? { ...t, done: !t.done, updatedAt: nowIso } : t
+        )
+      }));
+    },
+    [commitWorkspace]
+  );
+
+  const handleToggleQuickTaskWatch = useCallback(
+    (taskId: string) => {
+      const target = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
+      const nextVal = !target?.needWatch;
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId ? { ...t, needWatch: nextVal, updatedAt: nowIso } : t
+        )
+      }));
+      notify(nextVal ? '已转到「需要盯的进度」' : '已移出「需要盯的进度」');
+    },
+    [workspace.quickTasks, commitWorkspace, notify]
+  );
+
+  const handleToggleQuickTaskSync = useCallback(
+    (taskId: string) => {
+      const target = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
+      const nextVal = !target?.needSync;
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId ? { ...t, needSync: nextVal, updatedAt: nowIso } : t
+        )
+      }));
+      notify(nextVal ? '已转到「需要同步的信息」' : '已移出「需要同步的信息」');
+    },
+    [workspace.quickTasks, commitWorkspace, notify]
+  );
+
+  const handleUpdateQuickTaskFollowup = useCallback(
+    (taskId: string, value: string) => {
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId
+            ? { ...t, followup: value, followupUpdatedAt: nowIso, updatedAt: nowIso }
+            : t
+        )
+      }));
+    },
+    [commitWorkspace]
+  );
+
+  const handleSetQuickTaskDueDate = useCallback(
+    (taskId: string, dueDate: string) => {
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId ? { ...t, dueDate, updatedAt: nowIso } : t
+        )
+      }));
+      notify(dueDate ? `截止日已设为 ${dueDate}` : '已清除截止日');
+    },
+    [commitWorkspace, notify]
+  );
+
+  const handleCommitRenameQuickTask = useCallback(
+    (taskId: string, title: string) => {
+      setRenamingQuickTaskId(null);
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      const nowIso = new Date().toISOString();
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).map((t) =>
+          t.id === taskId ? { ...t, title: trimmed, updatedAt: nowIso } : t
+        )
+      }));
+      notify('已重命名（自动保存）');
+    },
+    [commitWorkspace, notify]
+  );
+
+  const handleReorderQuickTasks = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      commitWorkspace((prev) => {
+        const list = [...(prev.quickTasks ?? [])];
+        const fromIdx = list.findIndex((t) => t.id === fromId);
+        const toIdx = list.findIndex((t) => t.id === toId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return { ...prev, quickTasks: list };
+      });
+    },
+    [commitWorkspace]
+  );
+
+  const handleMoveQuickTaskOrder = useCallback(
+    (taskId: string, dir: -1 | 1) => {
+      const list = [
+        ...(workspace.quickTasks ?? []).filter((t) => !t.done),
+        ...(workspace.quickTasks ?? []).filter((t) => t.done)
+      ];
+      const idx = list.findIndex((t) => t.id === taskId);
+      const target = list[idx + dir];
+      if (!target) return;
+      handleReorderQuickTasks(taskId, target.id);
+    },
+    [workspace.quickTasks, handleReorderQuickTasks]
+  );
+
+  const handleClearDoneQuickTasks = useCallback(() => {
+    const doneTasks = (workspace.quickTasks ?? []).filter((t) => t.done);
+    if (!doneTasks.length) return;
+    const prevTasks = workspace.quickTasks ?? [];
+    commitWorkspace((prev) => ({
+      ...prev,
+      quickTasks: (prev.quickTasks ?? []).filter((t) => !t.done)
+    }));
+    notify(`已清理 ${doneTasks.length} 条已完成小事`, () => {
+      commitWorkspace((prev) => ({ ...prev, quickTasks: prevTasks }));
+    });
+  }, [workspace.quickTasks, commitWorkspace, notify]);
+
+  const handleDeleteQuickTask = useCallback(
+    (taskId: string) => {
+      const list = workspace.quickTasks ?? [];
+      const idx = list.findIndex((t) => t.id === taskId);
+      if (idx === -1) return;
+      const removed = list[idx];
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).filter((t) => t.id !== taskId)
+      }));
+      notify(`已删除「${removed.title}」`, () => {
+        commitWorkspace((prev) => {
+          const next = [...(prev.quickTasks ?? [])];
+          next.splice(Math.min(idx, next.length), 0, removed);
+          return { ...prev, quickTasks: next };
+        });
+      });
+    },
+    [workspace.quickTasks, commitWorkspace, notify]
+  );
+
+  const handlePromoteQuickTask = useCallback(
+    (taskId: string) => {
+      const task = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
+      if (!task) return;
+      setCtxTarget(null);
+      setFollowupTarget(null);
+      if (viewArchive) setViewArchive(false);
+
+      const newId = createId('b');
+      const nowIso = new Date().toISOString();
+      const defaultCatId =
+        activeCategoryId !== 'ALL'
+          ? activeCategoryId
+          : workspace.categories[0]?.id ?? 'cat_default';
+
+      const newBoard: BoardItem = {
+        id: newId,
+        workspaceId: workspace.workspaceId,
+        title: task.title,
+        categoryId: defaultCatId,
+        archived: false,
+        startDate: '',
+        ddlDate: task.dueDate ?? '',
+        statusOverride: 'auto',
+        needSync: Boolean(task.needSync),
+        syncSummary: '',
+        collapsed: false,
+        deliverables: '',
+        notes: '',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        nodes: [
+          {
+            id: createId('n'),
+            name: '当前推进',
+            dueDate: task.dueDate ?? '',
+            followup: task.followup ?? '',
+            followupUpdatedAt: task.followupUpdatedAt ?? nowIso,
+            done: false,
+            needWatch: Boolean(task.needWatch)
+          }
+        ]
+      };
+
+      setEnteringBoardId(newId);
+      setFlipTrigger((v) => v + 1);
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).filter((t) => t.id !== taskId),
+        boards: [newBoard, ...prev.boards]
+      }));
+      notify(`已将「${task.title}」转为正式项目`);
+      window.setTimeout(() => {
+        setEnteringBoardId(null);
+        setDetailState({ boardId: newId, autoFocusTitle: false });
+      }, 360);
+    },
+    [workspace.quickTasks, workspace.categories, workspace.workspaceId, viewArchive, activeCategoryId, commitWorkspace, notify]
   );
 
   const handleAdvanceCycle = useCallback(
@@ -1150,8 +1432,21 @@ export function App() {
         </div>
       </header>
 
-      {/* 入口简报：每次进来先看需要盯的进度 + 需要同步的信息 */}
-      <BriefSection boards={workspace.boards} onFocusBoard={handleFocusBoard} />
+      {/* 入口简报：每次进来先看需要盯的进度 + 需要同步的信息 + 随手小事速记 */}
+      <BriefSection
+        boards={workspace.boards}
+        quickTasks={quickTasks}
+        renamingQuickTaskId={renamingQuickTaskId}
+        onFocusBoard={handleFocusBoard}
+        onAddQuickTask={handleAddQuickTask}
+        onToggleQuickTaskDone={handleToggleQuickTaskDone}
+        onToggleQuickTaskWatch={handleToggleQuickTaskWatch}
+        onToggleQuickTaskSync={handleToggleQuickTaskSync}
+        onCommitRenameQuickTask={handleCommitRenameQuickTask}
+        onCancelRenameQuickTask={() => setRenamingQuickTaskId(null)}
+        onReorderQuickTasks={handleReorderQuickTasks}
+        onClearDoneQuickTasks={handleClearDoneQuickTasks}
+      />
 
       {/* 主体工作区：左侧新建+分类+归档 + 右侧时间轴竖向看板 */}
       <div className="board-workspace">
@@ -1242,6 +1537,7 @@ export function App() {
         target={ctxTarget}
         categories={workspace.categories}
         boards={workspace.boards}
+        quickTasks={quickTasks}
         onClose={() => setCtxTarget(null)}
         onStartRenameCategory={(catId) => setRenamingCategoryId(catId)}
         onMoveCategoryOrder={handleMoveCategoryOrder}
@@ -1249,6 +1545,9 @@ export function App() {
         onOpenDetail={(boardId) => setDetailState({ boardId, autoFocusTitle: false })}
         onOpenFollowup={(boardId, nodeId, x, y, subId) =>
           setFollowupTarget({ boardId, nodeId, subId, x, y })
+        }
+        onOpenQuickTaskFollowup={(taskId, x, y) =>
+          setFollowupTarget({ quickTaskId: taskId, x, y })
         }
         onStartRenameBoard={(boardId) => {
           patchBoard(boardId, (b) => (b.collapsed ? { ...b, collapsed: false } : b));
@@ -1274,14 +1573,24 @@ export function App() {
         onFocusBoard={handleFocusBoard}
         onClearNeedWatch={handleClearNeedWatch}
         onClearNeedSync={handleClearNeedSync}
+        onToggleQuickTaskDone={handleToggleQuickTaskDone}
+        onToggleQuickTaskWatch={handleToggleQuickTaskWatch}
+        onToggleQuickTaskSync={handleToggleQuickTaskSync}
+        onSetQuickTaskDueDate={handleSetQuickTaskDueDate}
+        onStartRenameQuickTask={(taskId) => setRenamingQuickTaskId(taskId)}
+        onMoveQuickTaskOrder={handleMoveQuickTaskOrder}
+        onPromoteQuickTask={handlePromoteQuickTask}
+        onDeleteQuickTask={handleDeleteQuickTask}
       />
 
       {/* 原地更新跟进轻浮层 */}
       <FollowupPopover
         target={followupTarget}
         boards={workspace.boards}
+        quickTasks={quickTasks}
         onClose={() => setFollowupTarget(null)}
         onUpdateFollowup={handleUpdateFollowup}
+        onUpdateQuickTaskFollowup={handleUpdateQuickTaskFollowup}
         onSetStatusOverride={handleSetStatusOverride}
       />
 

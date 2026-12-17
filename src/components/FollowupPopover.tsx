@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { BoardItem, HealthOverride } from '../types/board';
+import type { BoardItem, HealthOverride, QuickTask } from '../types/board';
 
 export interface FollowupPopoverTarget {
-  boardId: string;
-  nodeId: string;
+  boardId?: string;
+  nodeId?: string;
   subId?: string;
+  quickTaskId?: string;
   x: number;
   y: number;
 }
@@ -12,8 +13,10 @@ export interface FollowupPopoverTarget {
 interface FollowupPopoverProps {
   target: FollowupPopoverTarget | null;
   boards: BoardItem[];
+  quickTasks: QuickTask[];
   onClose: () => void;
   onUpdateFollowup: (boardId: string, nodeId: string, value: string, subId?: string) => void;
+  onUpdateQuickTaskFollowup: (taskId: string, value: string) => void;
   onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
 }
 
@@ -29,16 +32,24 @@ const PRESETS = [
 export function FollowupPopover({
   target,
   boards,
+  quickTasks,
   onClose,
   onUpdateFollowup,
+  onUpdateQuickTaskFollowup,
   onSetStatusOverride
 }: FollowupPopoverProps) {
   const popRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
 
-  const board = target ? boards.find((b) => b.id === target.boardId) : undefined;
-  const node = board && target ? board.nodes.find((n) => n.id === target.nodeId) ?? board.nodes[0] : undefined;
+  const quickTask = target?.quickTaskId
+    ? quickTasks.find((t) => t.id === target.quickTaskId)
+    : undefined;
+  const board = target?.boardId ? boards.find((b) => b.id === target.boardId) : undefined;
+  const node =
+    board && target?.nodeId
+      ? board.nodes.find((n) => n.id === target.nodeId) ?? board.nodes[0]
+      : board?.nodes[0];
   const subNode = node && target?.subId ? node.subNodes?.find((s) => s.id === target.subId) : undefined;
 
   useLayoutEffect(() => {
@@ -62,12 +73,28 @@ export function FollowupPopover({
     }
   }, [target]);
 
-  if (!target || !board) return null;
+  if (!target || (!board && !quickTask)) return null;
 
   const activeNodeId = node?.id ?? '';
   const activeSubId = subNode?.id;
-  const currentVal = subNode ? (subNode.followup ?? '') : (node?.followup ?? '');
-  const headerSubject = subNode ? subNode.name : (board.title.trim() || '未命名');
+  const currentVal = quickTask
+    ? (quickTask.followup ?? '')
+    : subNode
+    ? (subNode.followup ?? '')
+    : (node?.followup ?? '');
+  const headerSubject = quickTask
+    ? quickTask.title
+    : subNode
+    ? subNode.name
+    : (board?.title.trim() || '未命名');
+
+  const handleValChange = (val: string) => {
+    if (quickTask) {
+      onUpdateQuickTaskFollowup(quickTask.id, val);
+    } else if (board) {
+      onUpdateFollowup(board.id, activeNodeId, val, activeSubId);
+    }
+  };
 
   const statusDefs: Array<[HealthOverride, string, string | null]> = [
     ['auto', '自动', null],
@@ -95,7 +122,7 @@ export function FollowupPopover({
         className="pop-input"
         placeholder="输入等待对象或最新进展（实时自动保存）…"
         value={currentVal}
-        onChange={(e) => onUpdateFollowup(board.id, activeNodeId, e.target.value, activeSubId)}
+        onChange={(e) => handleValChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === 'Escape') onClose();
         }}
@@ -107,29 +134,31 @@ export function FollowupPopover({
             key={preset}
             type="button"
             className="preset-chip"
-            onClick={() => onUpdateFollowup(board.id, activeNodeId, preset, activeSubId)}
+            onClick={() => handleValChange(preset)}
           >
             {preset}
           </button>
         ))}
       </div>
 
-      <div className="pop-status-row">
-        <span>状态色</span>
-        <div className="status-picks">
-          {statusDefs.map(([key, label, dot]) => (
-            <button
-              key={key}
-              type="button"
-              className={`status-pick ${board.statusOverride === key ? 'active' : ''}`}
-              onClick={() => onSetStatusOverride(board.id, key)}
-            >
-              {dot && <span className={`s-dot ${dot}`} />}
-              {label}
-            </button>
-          ))}
+      {board && (
+        <div className="pop-status-row">
+          <span>状态色</span>
+          <div className="status-picks">
+            {statusDefs.map(([key, label, dot]) => (
+              <button
+                key={key}
+                type="button"
+                className={`status-pick ${board.statusOverride === key ? 'active' : ''}`}
+                onClick={() => onSetStatusOverride(board.id, key)}
+              >
+                {dot && <span className={`s-dot ${dot}`} />}
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

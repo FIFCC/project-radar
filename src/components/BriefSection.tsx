@@ -1,25 +1,37 @@
-import { useState } from 'react';
-import type { BoardItem, HealthLevel } from '../types/board';
+import { useEffect, useRef, useState } from 'react';
+import type { BoardItem, HealthLevel, QuickTask } from '../types/board';
 import {
   evaluateBoardHealth,
   formatDateRange,
   formatRecurrenceLabel,
+  formatShortDate,
   getCurrentFollowup,
   getValidSubNodes,
-  isNodeCompleted
+  isNodeCompleted,
+  parseYmd
 } from '../services/healthEngine';
 
 interface BriefSectionProps {
   boards: BoardItem[];
+  quickTasks: QuickTask[];
+  renamingQuickTaskId: string | null;
   onFocusBoard: (boardId: string) => void;
+  onAddQuickTask: (title: string) => void;
+  onToggleQuickTaskDone: (taskId: string) => void;
+  onToggleQuickTaskWatch: (taskId: string) => void;
+  onToggleQuickTaskSync: (taskId: string) => void;
+  onCommitRenameQuickTask: (taskId: string, title: string) => void;
+  onCancelRenameQuickTask: () => void;
+  onReorderQuickTasks: (fromId: string, toId: string) => void;
+  onClearDoneQuickTasks: () => void;
 }
 
 interface WatchBriefEntry {
   key: string;
-  boardId: string;
+  boardId?: string;
   nodeId?: string;
   subId?: string;
-  isManualPin: boolean;
+  quickTaskId?: string;
   dotLevel: HealthLevel;
   displayText: string;
   meta: string;
@@ -28,23 +40,103 @@ interface WatchBriefEntry {
 
 interface SyncBriefEntry {
   key: string;
-  boardId: string;
+  boardId?: string;
   nodeId?: string;
   subId?: string;
-  boardTitle: string;
+  quickTaskId?: string;
+  prefix: string;
   detailText: string;
   meta: string;
 }
 
-export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
+function getQuickTaskUrgency(task: QuickTask): { level: HealthLevel; meta: string; autoWatch: boolean } {
+  if (task.dueDate) {
+    const due = parseYmd(task.dueDate);
+    if (due) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const daysLeft = Math.round((due.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+      if (daysLeft < 0) {
+        return { level: 'red', meta: task.followup?.trim() || `已超期 ${Math.abs(daysLeft)} 天`, autoWatch: true };
+      }
+      if (daysLeft <= 1) {
+        return {
+          level: 'red',
+          meta: task.followup?.trim() || (daysLeft === 0 ? '今日截止' : '剩 1 天'),
+          autoWatch: true
+        };
+      }
+      if (daysLeft <= 2) {
+        return { level: 'yellow', meta: task.followup?.trim() || `剩 ${daysLeft} 天`, autoWatch: true };
+      }
+    }
+  }
+  return {
+    level: 'yellow',
+    meta: task.followup?.trim() || (task.dueDate ? `截止 ${formatShortDate(task.dueDate)}` : '随手小事'),
+    autoWatch: false
+  };
+}
+
+export function BriefSection({
+  boards,
+  quickTasks,
+  renamingQuickTaskId,
+  onFocusBoard,
+  onAddQuickTask,
+  onToggleQuickTaskDone,
+  onToggleQuickTaskWatch,
+  onToggleQuickTaskSync,
+  onCommitRenameQuickTask,
+  onCancelRenameQuickTask,
+  onReorderQuickTasks,
+  onClearDoneQuickTasks
+}: BriefSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [expandedAll, setExpandedAll] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'watch' | 'sync'>('watch');
+  const [mobileTab, setMobileTab] = useState<'watch' | 'sync' | 'quick'>('watch');
+
+  const [quickDraft, setQuickDraft] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
+  const [dragQuickId, setDragQuickId] = useState<string | null>(null);
+  const [overQuickId, setOverQuickId] = useState<string | null>(null);
+  const [highlightQuickId, setHighlightQuickId] = useState<string | null>(null);
+
+  const renameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (renamingQuickTaskId) {
+      const target = quickTasks.find((t) => t.id === renamingQuickTaskId);
+      setRenameDraft(target?.title ?? '');
+      setTimeout(() => {
+        renameRef.current?.focus();
+        renameRef.current?.select();
+      }, 20);
+    }
+  }, [renamingQuickTaskId, quickTasks]);
 
   const activeBoards = boards.filter((b) => !b.archived && b.title.trim().length > 0);
+  const pendingQuickCount = quickTasks.filter((t) => !t.done).length;
+  const doneQuickCount = quickTasks.filter((t) => t.done).length;
 
-  // 1. 需要盯的进度：手动指定盯防的未完成节点/小交付 + 自动预警的红黄项目
+  // 1. 需要盯的进度：项目重点盯节点/小交付 + 红黄预警项目 + 转入盯防或临期的随手小事
   const watchEntries: WatchBriefEntry[] = [];
+
+  for (const task of quickTasks) {
+    if (task.done || !task.title.trim()) continue;
+    const urg = getQuickTaskUrgency(task);
+    if (task.needWatch || urg.autoWatch) {
+      watchEntries.push({
+        key: `watch:qt:${task.id}`,
+        quickTaskId: task.id,
+        dotLevel: urg.level,
+        displayText: `小事 · ${task.title}`,
+        meta: urg.meta,
+        priority: urg.level === 'red' ? 0 : 1
+      });
+    }
+  }
+
   for (const board of activeBoards) {
     const health = evaluateBoardHealth(board);
     const rec = formatRecurrenceLabel(board.recurrence);
@@ -58,7 +150,6 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
           key: `watch:${board.id}:${node.id}`,
           boardId: board.id,
           nodeId: node.id,
-          isManualPin: true,
           dotLevel: health.level === 'red' ? 'red' : 'yellow',
           displayText: `${board.title} · ${node.name}`,
           meta: node.followup.trim() || '重点盯',
@@ -73,7 +164,6 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             boardId: board.id,
             nodeId: node.id,
             subId: sub.id,
-            isManualPin: true,
             dotLevel: health.level === 'red' ? 'red' : 'yellow',
             displayText: `${board.title} · ${node.name} / ${sub.name}`,
             meta: sub.followup?.trim() || node.followup.trim() || '重点盯',
@@ -93,7 +183,6 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
       watchEntries.push({
         key: `watch:${board.id}:auto`,
         boardId: board.id,
-        isManualPin: false,
         dotLevel: health.level,
         displayText: `${rec ? '↻ ' : ''}${board.title}${curNode ? ` · ${curNode.name}` : ''}`,
         meta,
@@ -103,8 +192,20 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
   }
   watchEntries.sort((a, b) => a.priority - b.priority);
 
-  // 2. 需要同步的信息：具体勾选的小交付子项 + 具体勾选的阶段节点 + 项目级自由备注同步
+  // 2. 需要同步的信息：转入同步的随手小事 + 项目小交付/节点 + 项目级备注
   const syncEntries: SyncBriefEntry[] = [];
+
+  for (const task of quickTasks) {
+    if (!task.needSync || !task.title.trim()) continue;
+    syncEntries.push({
+      key: `sync:qt:${task.id}`,
+      quickTaskId: task.id,
+      prefix: '小事',
+      detailText: task.title,
+      meta: task.followup?.trim() || (task.done ? '已完成待同步' : '待同步')
+    });
+  }
+
   for (const board of activeBoards) {
     let hasGranularSync = false;
 
@@ -116,7 +217,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
           key: `${board.id}:${node.id}`,
           boardId: board.id,
           nodeId: node.id,
-          boardTitle: board.title,
+          prefix: board.title,
           detailText: node.name,
           meta: node.followup.trim() || '阶段节点'
         });
@@ -129,7 +230,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             boardId: board.id,
             nodeId: node.id,
             subId: sub.id,
-            boardTitle: board.title,
+            prefix: board.title,
             detailText: `${node.name} / ${sub.name}`,
             meta: sub.followup?.trim() || (sub.done ? '已完成待同步' : '小交付')
           });
@@ -141,12 +242,33 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
       syncEntries.push({
         key: `${board.id}:board`,
         boardId: board.id,
-        boardTitle: board.title,
+        prefix: board.title,
         detailText: board.syncSummary.trim() || board.notes.trim() || '有新信息待同步',
         meta: '查看 →'
       });
     }
   }
+
+  const focusQuickTask = (taskId: string) => {
+    setMobileTab('quick');
+    setHighlightQuickId(taskId);
+    window.setTimeout(() => setHighlightQuickId(null), 1300);
+  };
+
+  const submitQuickTask = () => {
+    const trimmed = quickDraft.trim();
+    if (!trimmed) return;
+    onAddQuickTask(trimmed);
+    setQuickDraft('');
+  };
+
+  const sortedQuickTasks = [
+    ...quickTasks.filter((t) => !t.done),
+    ...quickTasks.filter((t) => t.done)
+  ];
+
+  const showExpandAllBtn =
+    !collapsed && (watchEntries.length > 4 || syncEntries.length > 4 || quickTasks.length > 4);
 
   return (
     <section className="brief-section">
@@ -162,7 +284,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                 if (collapsed) setCollapsed(false);
               }}
             >
-              需盯进度 ({watchEntries.length})
+              需盯 ({watchEntries.length})
             </button>
             <button
               type="button"
@@ -174,10 +296,20 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             >
               需同步 ({syncEntries.length})
             </button>
+            <button
+              type="button"
+              className={`brief-tab-btn ${mobileTab === 'quick' ? 'active' : ''}`}
+              onClick={() => {
+                setMobileTab('quick');
+                if (collapsed) setCollapsed(false);
+              }}
+            >
+              随手记 ({pendingQuickCount})
+            </button>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {!collapsed && (watchEntries.length > 4 || syncEntries.length > 4) && (
+          {showExpandAllBtn && (
             <button
               type="button"
               className="btn-ghost"
@@ -192,7 +324,12 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
         </div>
       </div>
 
-      <div className={`brief-grid ${collapsed ? 'hidden' : ''} ${expandedAll ? 'expanded-all' : ''}`}>
+      <div
+        className={`brief-grid brief-grid-3 ${collapsed ? 'hidden' : ''} ${
+          expandedAll ? 'expanded-all' : ''
+        }`}
+      >
+        {/* 栏 1：需要盯的进度 */}
         <div className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要盯的进度</span>
@@ -207,11 +344,15 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                   key={entry.key}
                   className="brief-item"
                   data-ctx="brief"
-                  data-board-id={entry.boardId}
+                  data-board-id={entry.boardId || ''}
                   data-node-id={entry.nodeId || ''}
                   data-sub-id={entry.subId || ''}
+                  data-quick-id={entry.quickTaskId || ''}
                   data-brief-kind="watch"
-                  onClick={() => onFocusBoard(entry.boardId)}
+                  onClick={() => {
+                    if (entry.boardId) onFocusBoard(entry.boardId);
+                    else if (entry.quickTaskId) focusQuickTask(entry.quickTaskId);
+                  }}
                 >
                   <div className="brief-item-left">
                     <span className={`s-dot ${entry.dotLevel}`} />
@@ -224,6 +365,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
           </div>
         </div>
 
+        {/* 栏 2：需要同步的信息 */}
         <div className={`brief-box ${mobileTab !== 'sync' ? 'mobile-hidden' : ''}`}>
           <div className="brief-box-label">
             <span>需要同步的信息</span>
@@ -238,21 +380,176 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
                   key={entry.key}
                   className="brief-item"
                   data-ctx="brief"
-                  data-board-id={entry.boardId}
+                  data-board-id={entry.boardId || ''}
                   data-node-id={entry.nodeId || ''}
                   data-sub-id={entry.subId || ''}
+                  data-quick-id={entry.quickTaskId || ''}
                   data-brief-kind="sync"
-                  onClick={() => onFocusBoard(entry.boardId)}
+                  onClick={() => {
+                    if (entry.boardId) onFocusBoard(entry.boardId);
+                    else if (entry.quickTaskId) focusQuickTask(entry.quickTaskId);
+                  }}
                 >
                   <div className="brief-item-left">
                     <span className="s-dot gray" />
                     <span className="brief-item-text">
-                      <strong>{entry.boardTitle}</strong> · {entry.detailText}
+                      <strong>{entry.prefix}</strong> · {entry.detailText}
                     </span>
                   </div>
                   <span className="brief-item-meta">{entry.meta}</span>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+
+        {/* 栏 3：随手小事速记（随时新建，可一键转到左边两栏） */}
+        <div className={`brief-box quick-box ${mobileTab !== 'quick' ? 'mobile-hidden' : ''}`}>
+          <div className="brief-box-label">
+            <span>随手小事（速记）</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              {doneQuickCount > 0 && (
+                <button
+                  type="button"
+                  className="quick-clear-link"
+                  onClick={onClearDoneQuickTasks}
+                >
+                  清理已完成
+                </button>
+              )}
+              <span>{pendingQuickCount} 待办</span>
+            </span>
+          </div>
+
+          <div className="quick-input-bar">
+            <input
+              className="quick-add-input"
+              placeholder="+ 记一件零碎小事，回车新建…"
+              value={quickDraft}
+              onChange={(e) => setQuickDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submitQuickTask();
+                }
+              }}
+            />
+            {quickDraft.trim() && (
+              <button type="button" className="quick-add-btn" onClick={submitQuickTask}>
+                添加
+              </button>
+            )}
+          </div>
+
+          <div className="brief-list">
+            {sortedQuickTasks.length === 0 ? (
+              <div className="brief-empty">零碎小事随手记在这里，不必新开项目</div>
+            ) : (
+              sortedQuickTasks.map((task) => {
+                const isRenaming = renamingQuickTaskId === task.id;
+                return (
+                  <div
+                    key={task.id}
+                    draggable={!isRenaming}
+                    className={[
+                      'quick-task-row',
+                      task.done ? 'done' : '',
+                      highlightQuickId === task.id ? 'highlight' : '',
+                      dragQuickId === task.id ? 'is-dragging' : '',
+                      overQuickId === task.id && dragQuickId !== task.id ? 'drag-over-top' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    data-ctx="quicktask"
+                    data-quick-id={task.id}
+                    onDragStart={(e) => {
+                      setDragQuickId(task.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', `qt:${task.id}`);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragQuickId || dragQuickId === task.id) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setOverQuickId(task.id);
+                    }}
+                    onDragLeave={() => {
+                      if (overQuickId === task.id) setOverQuickId(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!dragQuickId) return;
+                      e.preventDefault();
+                      if (dragQuickId !== task.id) onReorderQuickTasks(dragQuickId, task.id);
+                      setDragQuickId(null);
+                      setOverQuickId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragQuickId(null);
+                      setOverQuickId(null);
+                    }}
+                  >
+                    {isRenaming ? (
+                      <input
+                        ref={renameRef}
+                        className="inline-rename-input"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={() => onCommitRenameQuickTask(task.id, renameDraft)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') onCommitRenameQuickTask(task.id, renameDraft);
+                          if (e.key === 'Escape') onCancelRenameQuickTask();
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <div
+                          className="quick-task-main"
+                          onClick={() => onToggleQuickTaskDone(task.id)}
+                        >
+                          <span className="board-sub-check">{task.done ? '✓' : '○'}</span>
+                          <div className="quick-task-texts">
+                            <span className="quick-task-title">{task.title}</span>
+                            {(!task.done && (task.followup?.trim() || task.dueDate)) && (
+                              <span className="quick-task-sub">
+                                {task.dueDate ? formatShortDate(task.dueDate) : ''}
+                                {task.dueDate && task.followup?.trim() ? ' · ' : ''}
+                                {task.followup?.trim() ? task.followup : ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="quick-task-actions">
+                          {!task.done && (
+                            <button
+                              type="button"
+                              className={`quick-pin-btn ${task.needWatch ? 'active' : ''}`}
+                              title={task.needWatch ? '移出「需盯进度」' : '转到「需盯进度」'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleQuickTaskWatch(task.id);
+                              }}
+                            >
+                              盯
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`quick-pin-btn ${task.needSync ? 'active' : ''}`}
+                            title={task.needSync ? '移出「需同步信息」' : '转到「需同步信息」'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleQuickTaskSync(task.id);
+                            }}
+                          >
+                            同
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

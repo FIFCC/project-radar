@@ -151,6 +151,8 @@ export function createSeedSnapshot(): WorkspaceSnapshot {
     workspaceId: DEFAULT_WORKSPACE_ID,
     categories,
     boards,
+    quickTasks: [],
+    quickTasksCollapsed: false,
     updatedAt: new Date().toISOString()
   };
 }
@@ -163,6 +165,8 @@ export function createEmptySnapshot(): WorkspaceSnapshot {
       { id: 'cat_default', workspaceId: DEFAULT_WORKSPACE_ID, name: '默认项目', order: 0 }
     ],
     boards: [],
+    quickTasks: [],
+    quickTasksCollapsed: false,
     updatedAt: new Date().toISOString()
   };
 }
@@ -291,6 +295,8 @@ export function parseBackupJson(rawText: string): WorkspaceSnapshot {
     workspaceId: parsed.workspaceId || DEFAULT_WORKSPACE_ID,
     categories: parsed.categories,
     boards: parsed.boards,
+    quickTasks: Array.isArray(parsed.quickTasks) ? parsed.quickTasks : [],
+    quickTasksCollapsed: Boolean(parsed.quickTasksCollapsed),
     updatedAt: new Date().toISOString()
   };
 }

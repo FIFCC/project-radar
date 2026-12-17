@@ -1,17 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { BoardItem, Category, HealthOverride } from '../types/board';
-import { getActiveNodeIndex } from '../services/healthEngine';
+import type { BoardItem, Category, HealthOverride, QuickTask } from '../types/board';
+import { getActiveNodeIndex, toYmd } from '../services/healthEngine';
 
 export type ContextTarget =
   | { type: 'category'; catId: string; x: number; y: number }
   | { type: 'board'; boardId: string; x: number; y: number }
   | { type: 'node'; boardId: string; nodeId: string; x: number; y: number }
   | { type: 'subnode'; boardId: string; nodeId: string; subId: string; x: number; y: number }
+  | { type: 'quicktask'; taskId: string; x: number; y: number }
   | {
       type: 'brief';
-      boardId: string;
+      boardId?: string;
       nodeId?: string;
       subId?: string;
+      quickTaskId?: string;
       briefKind: 'watch' | 'sync';
       x: number;
       y: number;
@@ -21,12 +23,14 @@ interface ContextMenuProps {
   target: ContextTarget | null;
   categories: Category[];
   boards: BoardItem[];
+  quickTasks: QuickTask[];
   onClose: () => void;
   onStartRenameCategory: (catId: string) => void;
   onMoveCategoryOrder: (catId: string, dir: -1 | 1) => void;
   onDeleteCategory: (catId: string) => void;
   onOpenDetail: (boardId: string) => void;
   onOpenFollowup: (boardId: string, nodeId: string, x: number, y: number, subId?: string) => void;
+  onOpenQuickTaskFollowup: (taskId: string, x: number, y: number) => void;
   onStartRenameBoard: (boardId: string) => void;
   onMoveBoardOrder: (boardId: string, dir: -1 | 1) => void;
   onToggleCollapse: (boardId: string) => void;
@@ -46,20 +50,30 @@ interface ContextMenuProps {
   onStartRenameNode: (boardId: string, nodeId: string) => void;
   onDeleteNode: (boardId: string, nodeId: string) => void;
   onFocusBoard: (boardId: string) => void;
-  onClearNeedWatch: (boardId: string, nodeId?: string, subId?: string) => void;
-  onClearNeedSync: (boardId: string, nodeId?: string, subId?: string) => void;
+  onClearNeedWatch: (boardId?: string, nodeId?: string, subId?: string, quickTaskId?: string) => void;
+  onClearNeedSync: (boardId?: string, nodeId?: string, subId?: string, quickTaskId?: string) => void;
+  onToggleQuickTaskDone: (taskId: string) => void;
+  onToggleQuickTaskWatch: (taskId: string) => void;
+  onToggleQuickTaskSync: (taskId: string) => void;
+  onSetQuickTaskDueDate: (taskId: string, dueDate: string) => void;
+  onStartRenameQuickTask: (taskId: string) => void;
+  onMoveQuickTaskOrder: (taskId: string, dir: -1 | 1) => void;
+  onPromoteQuickTask: (taskId: string) => void;
+  onDeleteQuickTask: (taskId: string) => void;
 }
 
 export function ContextMenu({
   target,
   categories,
   boards,
+  quickTasks,
   onClose,
   onStartRenameCategory,
   onMoveCategoryOrder,
   onDeleteCategory,
   onOpenDetail,
   onOpenFollowup,
+  onOpenQuickTaskFollowup,
   onStartRenameBoard,
   onMoveBoardOrder,
   onToggleCollapse,
@@ -80,7 +94,15 @@ export function ContextMenu({
   onDeleteNode,
   onFocusBoard,
   onClearNeedWatch,
-  onClearNeedSync
+  onClearNeedSync,
+  onToggleQuickTaskDone,
+  onToggleQuickTaskWatch,
+  onToggleQuickTaskSync,
+  onSetQuickTaskDueDate,
+  onStartRenameQuickTask,
+  onMoveQuickTaskOrder,
+  onPromoteQuickTask,
+  onDeleteQuickTask
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
@@ -482,82 +504,281 @@ export function ContextMenu({
         </button>
       </>
     );
-  } else if (target.type === 'brief') {
-    const board = boards.find((b) => b.id === target.boardId);
-    if (!board) return null;
-    const activeNode = board.nodes[getActiveNodeIndex(board)];
+  } else if (target.type === 'quicktask') {
+    const task = quickTasks.find((t) => t.id === target.taskId);
+    if (!task) return null;
+    const today = new Date();
+    const addD = (n: number) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
+      return toYmd(d);
+    };
+    const datePresets: Array<[string, string]> = [
+      ['无', ''],
+      ['今天', addD(0)],
+      ['明天', addD(1)],
+      ['3天后', addD(3)]
+    ];
 
     content = (
       <>
-        <div className="ctx-header">{board.title}</div>
+        <div className="ctx-header">小事：{task.title}</div>
         <button
           type="button"
           className="ctx-item"
           onClick={() => {
             onClose();
-            onFocusBoard(board.id);
+            onToggleQuickTaskDone(task.id);
           }}
         >
-          <span>定位并展开</span>
+          <span>{task.done ? '取消完成标记' : '标记为已完成'}</span>
         </button>
         <button
           type="button"
           className="ctx-item"
           onClick={() => {
             onClose();
-            onOpenDetail(board.id);
+            onOpenQuickTaskFollowup(task.id, target.x, target.y);
           }}
         >
-          <span>打开详细页</span>
+          <span>更新跟进备注</span>
         </button>
         <button
           type="button"
           className="ctx-item"
           onClick={() => {
             onClose();
-            onOpenFollowup(
-              board.id,
-              target.nodeId || activeNode?.id || '',
-              target.x,
-              target.y,
-              target.subId
-            );
+            onToggleQuickTaskWatch(task.id);
           }}
         >
-          <span>更新跟进状态</span>
+          <span>{task.needWatch ? '移出「需盯进度」' : '转到「需盯进度」'}</span>
         </button>
-        {target.briefKind === 'watch' && target.nodeId && (
-          <>
-            <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onToggleQuickTaskSync(task.id);
+          }}
+        >
+          <span>{task.needSync ? '移出「需同步信息」' : '转到「需同步信息」'}</span>
+        </button>
+        <div className="ctx-sep" />
+        <div className="ctx-sub-row">
+          <span>截止日</span>
+          <div className="status-picks">
+            {datePresets.map(([label, ymd]) => (
+              <button
+                key={label}
+                type="button"
+                className={`status-pick ${(task.dueDate || '') === ymd ? 'active' : ''}`}
+                onClick={() => {
+                  onSetQuickTaskDueDate(task.id, ymd);
+                  onClose();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ctx-sub-row">
+          <span>排序</span>
+          <div className="status-picks">
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveQuickTaskOrder(task.id, -1);
+                onClose();
+              }}
+            >
+              ↑ 上移
+            </button>
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveQuickTaskOrder(task.id, 1);
+                onClose();
+              }}
+            >
+              ↓ 下移
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onStartRenameQuickTask(task.id);
+          }}
+        >
+          <span>重命名</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onPromoteQuickTask(task.id);
+          }}
+        >
+          <span>转为正式项目 →</span>
+        </button>
+        <div className="ctx-sep" />
+        <button
+          type="button"
+          className="ctx-item danger"
+          onClick={() => {
+            onClose();
+            onDeleteQuickTask(task.id);
+          }}
+        >
+          <span>删除小事</span>
+        </button>
+      </>
+    );
+  } else if (target.type === 'brief') {
+    if (target.quickTaskId) {
+      const task = quickTasks.find((t) => t.id === target.quickTaskId);
+      if (!task) return null;
+      content = (
+        <>
+          <div className="ctx-header">小事：{task.title}</div>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onToggleQuickTaskDone(task.id);
+            }}
+          >
+            <span>{task.done ? '取消完成标记' : '标记为已完成'}</span>
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onOpenQuickTaskFollowup(task.id, target.x, target.y);
+            }}
+          >
+            <span>更新跟进备注</span>
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onPromoteQuickTask(task.id);
+            }}
+          >
+            <span>转为正式项目 →</span>
+          </button>
+          <div className="ctx-sep" />
+          {target.briefKind === 'watch' ? (
             <button
               type="button"
               className="ctx-item"
               onClick={() => {
                 onClose();
-                onClearNeedWatch(board.id, target.nodeId, target.subId);
+                onClearNeedWatch(undefined, undefined, undefined, task.id);
               }}
             >
               <span>移出「需盯进度」</span>
             </button>
-          </>
-        )}
-        {target.briefKind === 'sync' && (
-          <>
-            <div className="ctx-sep" />
+          ) : (
             <button
               type="button"
               className="ctx-item"
               onClick={() => {
                 onClose();
-                onClearNeedSync(board.id, target.nodeId, target.subId);
+                onClearNeedSync(undefined, undefined, undefined, task.id);
               }}
             >
               <span>标记为已同步（移出）</span>
             </button>
-          </>
-        )}
-      </>
-    );
+          )}
+        </>
+      );
+    } else {
+      const board = boards.find((b) => b.id === target.boardId);
+      if (!board) return null;
+      const activeNode = board.nodes[getActiveNodeIndex(board)];
+
+      content = (
+        <>
+          <div className="ctx-header">{board.title}</div>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onFocusBoard(board.id);
+            }}
+          >
+            <span>定位并展开</span>
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onOpenDetail(board.id);
+            }}
+          >
+            <span>打开详细页</span>
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              onClose();
+              onOpenFollowup(
+                board.id,
+                target.nodeId || activeNode?.id || '',
+                target.x,
+                target.y,
+                target.subId
+              );
+            }}
+          >
+            <span>更新跟进状态</span>
+          </button>
+          {target.briefKind === 'watch' && target.nodeId && (
+            <>
+              <div className="ctx-sep" />
+              <button
+                type="button"
+                className="ctx-item"
+                onClick={() => {
+                  onClose();
+                  onClearNeedWatch(board.id, target.nodeId, target.subId);
+                }}
+              >
+                <span>移出「需盯进度」</span>
+              </button>
+            </>
+          )}
+          {target.briefKind === 'sync' && (
+            <>
+              <div className="ctx-sep" />
+              <button
+                type="button"
+                className="ctx-item"
+                onClick={() => {
+                  onClose();
+                  onClearNeedSync(board.id, target.nodeId, target.subId);
+                }}
+              >
+                <span>标记为已同步（移出）</span>
+              </button>
+            </>
+          )}
+        </>
+      );
+    }
   }
 
   return (

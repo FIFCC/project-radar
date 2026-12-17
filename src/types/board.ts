@@ -11,6 +11,19 @@ export interface SubNode {
   needSync?: boolean;
 }
 
+export interface QuickTask {
+  id: string;
+  title: string;
+  done: boolean;
+  dueDate?: string; // YYYY-MM-DD or ''
+  followup?: string;
+  followupUpdatedAt?: string;
+  needWatch?: boolean;
+  needSync?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectNode {
   id: string;
   name: string;
@@ -92,6 +105,8 @@ export interface WorkspaceSnapshot {
   workspaceId: string;
   categories: Category[];
   boards: BoardItem[];
+  quickTasks?: QuickTask[];
+  quickTasksCollapsed?: boolean;
   updatedAt: string;
 }
 
