@@ -37,6 +37,8 @@ interface BoardTrackProps {
   onCancelRenameBoard: () => void;
   onCommitRenameNode: (boardId: string, nodeId: string, name: string) => void;
   onCancelRenameNode: () => void;
+  onReorderBoards: (fromBoardId: string, toBoardId: string) => void;
+  onReorderNodes: (boardId: string, fromNodeId: string, toNodeId: string) => void;
 }
 
 export function BoardTrack({
@@ -57,7 +59,9 @@ export function BoardTrack({
   onCommitRenameBoard,
   onCancelRenameBoard,
   onCommitRenameNode,
-  onCancelRenameNode
+  onCancelRenameNode,
+  onReorderBoards,
+  onReorderNodes
 }: BoardTrackProps) {
   const trackWrapRef = useRef<HTMLDivElement>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
@@ -66,6 +70,10 @@ export function BoardTrack({
   const [boardNameDraft, setBoardNameDraft] = useState('');
   const [nodeNameDraft, setNodeNameDraft] = useState('');
   const [subExpandedMap, setSubExpandedMap] = useState<Record<string, boolean>>({});
+  const [dragBoardId, setDragBoardId] = useState<string | null>(null);
+  const [overBoardId, setOverBoardId] = useState<string | null>(null);
+  const [dragNode, setDragNode] = useState<{ boardId: string; nodeId: string } | null>(null);
+  const [overNode, setOverNode] = useState<{ boardId: string; nodeId: string } | null>(null);
   const boardRenameRef = useRef<HTMLInputElement>(null);
   const nodeRenameRef = useRef<HTMLInputElement>(null);
 
@@ -173,17 +181,48 @@ export function BoardTrack({
             return (
               <div
                 key={board.id}
+                draggable={renamingBoardId !== board.id}
                 className={[
                   'board-col',
                   board.collapsed ? 'collapsed' : '',
                   blank ? 'is-draft' : '',
                   enteringBoardId === board.id ? 'entering' : '',
-                  highlightBoardId === board.id ? 'highlight' : ''
+                  highlightBoardId === board.id ? 'highlight' : '',
+                  dragBoardId === board.id ? 'is-dragging' : '',
+                  overBoardId === board.id && dragBoardId !== board.id ? 'drag-over-col' : ''
                 ]
                   .filter(Boolean)
                   .join(' ')}
                 data-ctx="board"
                 data-board-id={board.id}
+                onDragStart={(e) => {
+                  if (dragNode) return;
+                  setDragBoardId(board.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', `board:${board.id}`);
+                }}
+                onDragOver={(e) => {
+                  if (!dragBoardId || dragBoardId === board.id || dragNode) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setOverBoardId(board.id);
+                }}
+                onDragLeave={() => {
+                  if (overBoardId === board.id) setOverBoardId(null);
+                }}
+                onDrop={(e) => {
+                  if (!dragBoardId || dragNode) return;
+                  e.preventDefault();
+                  if (dragBoardId !== board.id) {
+                    onReorderBoards(dragBoardId, board.id);
+                  }
+                  setDragBoardId(null);
+                  setOverBoardId(null);
+                }}
+                onDragEnd={() => {
+                  setDragBoardId(null);
+                  setOverBoardId(null);
+                }}
               >
                 {/* Mac 折叠窄竖条：底部方框清爽显示百分比，点击依然可直接更新跟进 */}
                 <div className="col-collapsed-view">
@@ -324,10 +363,61 @@ export function BoardTrack({
                             return (
                               <div
                                 key={node.id}
-                                className={`node-card ${nodeDone ? 'done' : isCurrent ? 'active' : ''}`}
+                                draggable={!isRenamingThis}
+                                className={[
+                                  'node-card',
+                                  nodeDone ? 'done' : isCurrent ? 'active' : '',
+                                  dragNode?.boardId === board.id && dragNode.nodeId === node.id
+                                    ? 'is-dragging'
+                                    : '',
+                                  overNode?.boardId === board.id &&
+                                  overNode.nodeId === node.id &&
+                                  dragNode?.nodeId !== node.id
+                                    ? 'drag-over-top'
+                                    : ''
+                                ]
+                                  .filter(Boolean)
+                                  .join(' ')}
                                 data-ctx="node"
                                 data-board-id={board.id}
                                 data-node-id={node.id}
+                                onDragStart={(e) => {
+                                  e.stopPropagation();
+                                  setDragBoardId(null);
+                                  setDragNode({ boardId: board.id, nodeId: node.id });
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', `node:${node.id}`);
+                                }}
+                                onDragOver={(e) => {
+                                  if (
+                                    !dragNode ||
+                                    dragNode.boardId !== board.id ||
+                                    dragNode.nodeId === node.id
+                                  )
+                                    return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  setOverNode({ boardId: board.id, nodeId: node.id });
+                                }}
+                                onDragLeave={() => {
+                                  if (overNode?.nodeId === node.id) setOverNode(null);
+                                }}
+                                onDrop={(e) => {
+                                  if (!dragNode || dragNode.boardId !== board.id) return;
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (dragNode.nodeId !== node.id) {
+                                    onReorderNodes(board.id, dragNode.nodeId, node.id);
+                                  }
+                                  setDragNode(null);
+                                  setOverNode(null);
+                                }}
+                                onDragEnd={(e) => {
+                                  e.stopPropagation();
+                                  setDragNode(null);
+                                  setOverNode(null);
+                                }}
                               >
                                 {isRenamingThis ? (
                                   <input

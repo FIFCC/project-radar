@@ -23,10 +23,12 @@ interface ContextMenuProps {
   boards: BoardItem[];
   onClose: () => void;
   onStartRenameCategory: (catId: string) => void;
+  onMoveCategoryOrder: (catId: string, dir: -1 | 1) => void;
   onDeleteCategory: (catId: string) => void;
   onOpenDetail: (boardId: string) => void;
   onOpenFollowup: (boardId: string, nodeId: string, x: number, y: number, subId?: string) => void;
   onStartRenameBoard: (boardId: string) => void;
+  onMoveBoardOrder: (boardId: string, dir: -1 | 1) => void;
   onToggleCollapse: (boardId: string) => void;
   onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
   onMoveCategory: (boardId: string, catId: string) => void;
@@ -37,6 +39,7 @@ interface ContextMenuProps {
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
   onToggleNodeWatch: (boardId: string, nodeId: string) => void;
   onToggleNodeSync: (boardId: string, nodeId: string) => void;
+  onMoveNodeOrder: (boardId: string, nodeId: string, dir: -1 | 1) => void;
   onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
   onToggleSubNodeWatch: (boardId: string, nodeId: string, subId: string) => void;
   onToggleSubNodeSync: (boardId: string, nodeId: string, subId: string) => void;
@@ -53,10 +56,12 @@ export function ContextMenu({
   boards,
   onClose,
   onStartRenameCategory,
+  onMoveCategoryOrder,
   onDeleteCategory,
   onOpenDetail,
   onOpenFollowup,
   onStartRenameBoard,
+  onMoveBoardOrder,
   onToggleCollapse,
   onSetStatusOverride,
   onMoveCategory,
@@ -67,6 +72,7 @@ export function ContextMenu({
   onToggleNodeDone,
   onToggleNodeWatch,
   onToggleNodeSync,
+  onMoveNodeOrder,
   onToggleSubNodeDone,
   onToggleSubNodeWatch,
   onToggleSubNodeSync,
@@ -114,6 +120,31 @@ export function ContextMenu({
         >
           <span>重命名分类</span>
         </button>
+        <div className="ctx-sub-row">
+          <span>排序</span>
+          <div className="status-picks">
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveCategoryOrder(cat.id, -1);
+                onClose();
+              }}
+            >
+              ↑ 上移
+            </button>
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveCategoryOrder(cat.id, 1);
+                onClose();
+              }}
+            >
+              ↓ 下移
+            </button>
+          </div>
+        </div>
         <div className="ctx-sep" />
         <button
           type="button"
@@ -206,6 +237,31 @@ export function ContextMenu({
         )}
 
         <div className="ctx-sep" />
+        <div className="ctx-sub-row">
+          <span>排序位置</span>
+          <div className="status-picks">
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveBoardOrder(board.id, -1);
+                onClose();
+              }}
+            >
+              ← 靠前
+            </button>
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveBoardOrder(board.id, 1);
+                onClose();
+              }}
+            >
+              靠后 →
+            </button>
+          </div>
+        </div>
         <div className="ctx-sub-row">
           <span>状态色</span>
           <div className="status-picks">
@@ -326,6 +382,31 @@ export function ContextMenu({
         >
           <span>重命名节点</span>
         </button>
+        <div className="ctx-sub-row">
+          <span>节点排序</span>
+          <div className="status-picks">
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveNodeOrder(board.id, node.id, -1);
+                onClose();
+              }}
+            >
+              ↑ 上移
+            </button>
+            <button
+              type="button"
+              className="status-pick"
+              onClick={() => {
+                onMoveNodeOrder(board.id, node.id, 1);
+                onClose();
+              }}
+            >
+              ↓ 下移
+            </button>
+          </div>
+        </div>
         <div className="ctx-sep" />
         <button
           type="button"

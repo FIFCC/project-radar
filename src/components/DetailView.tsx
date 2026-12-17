@@ -93,6 +93,8 @@ export function DetailView({
   const [aiError, setAiError] = useState('');
   const [openSubNodeIds, setOpenSubNodeIds] = useState<Record<string, boolean>>({});
   const [watchPickerOpen, setWatchPickerOpen] = useState(false);
+  const [dragDetailNodeId, setDragDetailNodeId] = useState<string | null>(null);
+  const [overDetailNodeId, setOverDetailNodeId] = useState<string | null>(null);
 
   useEffect(() => {
     if (autoFocusTitle) {
@@ -189,6 +191,20 @@ export function DetailView({
         updatedAt: nowIso,
         nodes: ensureTrailingBlankNode(next, nowIso)
       };
+    });
+  };
+
+  const reorderDetailNodes = (fromNodeId: string, toNodeId: string) => {
+    if (fromNodeId === toNodeId) return;
+    const nowIso = new Date().toISOString();
+    onPatchBoard(board.id, (prev) => {
+      const list = [...prev.nodes];
+      const fromIdx = list.findIndex((n) => n.id === fromNodeId);
+      const toIdx = list.findIndex((n) => n.id === toNodeId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return { ...prev, updatedAt: nowIso, nodes: ensureTrailingBlankNode(list, nowIso) };
     });
   };
 
@@ -704,9 +720,55 @@ export function DetailView({
                 return (
                   <div
                     key={node.id}
-                    className={`edit-node-group ${isTrailingBlank ? 'is-trailing-blank' : ''}`}
+                    draggable={!isTrailingBlank}
+                    className={[
+                      'edit-node-group',
+                      isTrailingBlank ? 'is-trailing-blank' : '',
+                      dragDetailNodeId === node.id ? 'is-dragging' : '',
+                      overDetailNodeId === node.id && dragDetailNodeId !== node.id
+                        ? 'drag-over-top'
+                        : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onDragStart={(e) => {
+                      if (isTrailingBlank) return;
+                      if (e.target instanceof Element && e.target.closest('input, textarea, select')) {
+                        return;
+                      }
+                      setDragDetailNodeId(node.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', node.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragDetailNodeId || dragDetailNodeId === node.id || isTrailingBlank) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      setOverDetailNodeId(node.id);
+                    }}
+                    onDragLeave={() => {
+                      if (overDetailNodeId === node.id) setOverDetailNodeId(null);
+                    }}
+                    onDrop={(e) => {
+                      if (!dragDetailNodeId || isTrailingBlank) return;
+                      e.preventDefault();
+                      reorderDetailNodes(dragDetailNodeId, node.id);
+                      setDragDetailNodeId(null);
+                      setOverDetailNodeId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDragDetailNodeId(null);
+                      setOverDetailNodeId(null);
+                    }}
                   >
                     <div className="edit-node-row">
+                      <span
+                        className="drag-handle"
+                        title={isTrailingBlank ? '' : '按住上下拖动排序'}
+                        style={{ visibility: isTrailingBlank ? 'hidden' : 'visible' }}
+                      >
+                        ⋮⋮
+                      </span>
                       <input
                         type="checkbox"
                         className="edit-node-check"

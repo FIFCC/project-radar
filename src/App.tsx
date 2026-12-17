@@ -302,7 +302,8 @@ export function App() {
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      // 桌面鼠标/触控板已有原生右键与两指点击，长按仅对触控设备生效，避免与鼠标拖拽排序冲突
+      if (e.pointerType === 'mouse') return;
       if (
         e.target instanceof Element &&
         e.target.closest('input, textarea, select, .ctx-menu, .popover, .icon-btn, .followup-edit-link, .collapsed-followup-btn')
@@ -356,6 +357,7 @@ export function App() {
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', clearPress);
     document.addEventListener('pointercancel', clearPress);
+    document.addEventListener('dragstart', clearPress);
     document.addEventListener('click', onClickCapture, true);
 
     return () => {
@@ -365,6 +367,7 @@ export function App() {
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerup', clearPress);
       document.removeEventListener('pointercancel', clearPress);
+      document.removeEventListener('dragstart', clearPress);
       document.removeEventListener('click', onClickCapture, true);
     };
   }, []);
@@ -845,6 +848,96 @@ export function App() {
     [workspace.categories, patchBoard, notify]
   );
 
+  const handleReorderCategories = useCallback(
+    (fromCatId: string, toCatId: string) => {
+      if (fromCatId === toCatId) return;
+      commitWorkspace((prev) => {
+        const list = [...prev.categories];
+        const fromIdx = list.findIndex((c) => c.id === fromCatId);
+        const toIdx = list.findIndex((c) => c.id === toCatId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return {
+          ...prev,
+          categories: list.map((c, idx) => ({ ...c, order: idx }))
+        };
+      });
+    },
+    [commitWorkspace]
+  );
+
+  const handleMoveCategoryOrder = useCallback(
+    (catId: string, dir: -1 | 1) => {
+      commitWorkspace((prev) => {
+        const list = [...prev.categories];
+        const idx = list.findIndex((c) => c.id === catId);
+        const nextIdx = idx + dir;
+        if (idx === -1 || nextIdx < 0 || nextIdx >= list.length) return prev;
+        const [moved] = list.splice(idx, 1);
+        list.splice(nextIdx, 0, moved);
+        return { ...prev, categories: list.map((c, i) => ({ ...c, order: i })) };
+      });
+    },
+    [commitWorkspace]
+  );
+
+  const handleReorderBoards = useCallback(
+    (fromBoardId: string, toBoardId: string) => {
+      if (fromBoardId === toBoardId) return;
+      setFlipTrigger((v) => v + 1);
+      commitWorkspace((prev) => {
+        const list = [...prev.boards];
+        const fromIdx = list.findIndex((b) => b.id === fromBoardId);
+        const toIdx = list.findIndex((b) => b.id === toBoardId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return { ...prev, boards: list };
+      });
+    },
+    [commitWorkspace]
+  );
+
+  const handleMoveBoardOrder = useCallback(
+    (boardId: string, dir: -1 | 1) => {
+      const idxInVisible = visibleBoards.findIndex((b) => b.id === boardId);
+      const targetVisible = visibleBoards[idxInVisible + dir];
+      if (!targetVisible) return;
+      handleReorderBoards(boardId, targetVisible.id);
+    },
+    [visibleBoards, handleReorderBoards]
+  );
+
+  const handleReorderNodes = useCallback(
+    (boardId: string, fromNodeId: string, toNodeId: string) => {
+      if (fromNodeId === toNodeId) return;
+      patchBoard(boardId, (b) => {
+        const list = [...b.nodes];
+        const fromIdx = list.findIndex((n) => n.id === fromNodeId);
+        const toIdx = list.findIndex((n) => n.id === toNodeId);
+        if (fromIdx === -1 || toIdx === -1) return b;
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        return { ...b, updatedAt: new Date().toISOString(), nodes: list };
+      });
+    },
+    [patchBoard]
+  );
+
+  const handleMoveNodeOrder = useCallback(
+    (boardId: string, nodeId: string, dir: -1 | 1) => {
+      const board = workspace.boards.find((b) => b.id === boardId);
+      if (!board) return;
+      const validNodes = board.nodes.filter((n) => n.name.trim().length > 0);
+      const idx = validNodes.findIndex((n) => n.id === nodeId);
+      const target = validNodes[idx + dir];
+      if (!target) return;
+      handleReorderNodes(boardId, nodeId, target.id);
+    },
+    [workspace.boards, handleReorderNodes]
+  );
+
   const handleToggleArchive = useCallback(
     (boardId: string) => {
       const target = workspace.boards.find((b) => b.id === boardId);
@@ -1077,6 +1170,7 @@ export function App() {
           onAddCategory={handleAddCategory}
           onCommitRenameCategory={handleCommitRenameCategory}
           onCancelRenameCategory={() => setRenamingCategoryId(null)}
+          onReorderCategories={handleReorderCategories}
           onOpenSettings={() => setSettingsOpen(true)}
         />
 
@@ -1102,6 +1196,8 @@ export function App() {
           onCancelRenameBoard={() => setRenamingBoardId(null)}
           onCommitRenameNode={handleCommitRenameNode}
           onCancelRenameNode={() => setRenamingNode(null)}
+          onReorderBoards={handleReorderBoards}
+          onReorderNodes={handleReorderNodes}
         />
       </div>
 
@@ -1148,6 +1244,7 @@ export function App() {
         boards={workspace.boards}
         onClose={() => setCtxTarget(null)}
         onStartRenameCategory={(catId) => setRenamingCategoryId(catId)}
+        onMoveCategoryOrder={handleMoveCategoryOrder}
         onDeleteCategory={handleDeleteCategory}
         onOpenDetail={(boardId) => setDetailState({ boardId, autoFocusTitle: false })}
         onOpenFollowup={(boardId, nodeId, x, y, subId) =>
@@ -1157,6 +1254,7 @@ export function App() {
           patchBoard(boardId, (b) => (b.collapsed ? { ...b, collapsed: false } : b));
           setRenamingBoardId(boardId);
         }}
+        onMoveBoardOrder={handleMoveBoardOrder}
         onToggleCollapse={handleToggleCollapse}
         onSetStatusOverride={handleSetStatusOverride}
         onMoveCategory={handleMoveCategory}
@@ -1167,6 +1265,7 @@ export function App() {
         onToggleNodeDone={handleToggleNodeDone}
         onToggleNodeWatch={handleToggleNodeWatch}
         onToggleNodeSync={handleToggleNodeSync}
+        onMoveNodeOrder={handleMoveNodeOrder}
         onToggleSubNodeDone={handleToggleSubNodeDone}
         onToggleSubNodeWatch={handleToggleSubNodeWatch}
         onToggleSubNodeSync={handleToggleSubNodeSync}

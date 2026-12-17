@@ -13,6 +13,7 @@ interface LeftRailProps {
   onAddCategory: (name: string) => void;
   onCommitRenameCategory: (catId: string, newName: string) => void;
   onCancelRenameCategory: () => void;
+  onReorderCategories: (fromCatId: string, toCatId: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -28,11 +29,14 @@ export function LeftRail({
   onAddCategory,
   onCommitRenameCategory,
   onCancelRenameCategory,
+  onReorderCategories,
   onOpenSettings
 }: LeftRailProps) {
   const [addingCat, setAddingCat] = useState(false);
   const [newCatName, setNewCatName] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
+  const [dragCatId, setDragCatId] = useState<string | null>(null);
+  const [overCatId, setOverCatId] = useState<string | null>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
@@ -137,10 +141,44 @@ export function LeftRail({
               <button
                 key={cat.id}
                 type="button"
-                className={`nav-item ${!viewArchive && activeCategoryId === cat.id ? 'active' : ''}`}
+                draggable
+                className={[
+                  'nav-item',
+                  !viewArchive && activeCategoryId === cat.id ? 'active' : '',
+                  dragCatId === cat.id ? 'is-dragging' : '',
+                  overCatId === cat.id && dragCatId !== cat.id ? 'drag-over-top' : ''
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 data-ctx="category"
                 data-cat-id={cat.id}
                 onClick={() => onSelectCategory(cat.id)}
+                onDragStart={(e) => {
+                  setDragCatId(cat.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', `cat:${cat.id}`);
+                }}
+                onDragOver={(e) => {
+                  if (!dragCatId || dragCatId === cat.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setOverCatId(cat.id);
+                }}
+                onDragLeave={() => {
+                  if (overCatId === cat.id) setOverCatId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragCatId && dragCatId !== cat.id) {
+                    onReorderCategories(dragCatId, cat.id);
+                  }
+                  setDragCatId(null);
+                  setOverCatId(null);
+                }}
+                onDragEnd={() => {
+                  setDragCatId(null);
+                  setOverCatId(null);
+                }}
               >
                 <span>{cat.name}</span>
                 <span className="nav-count">{count}</span>
