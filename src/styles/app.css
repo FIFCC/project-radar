@@ -1373,7 +1373,7 @@ select {
 
 .edit-subnode-row {
   display: grid;
-  grid-template-columns: 20px 1fr 24px;
+  grid-template-columns: 20px 1fr 148px 24px;
   gap: 7px;
   align-items: center;
   padding: 2px 0;
@@ -1386,6 +1386,19 @@ select {
   color: var(--text-1);
   outline: none;
   width: 100%;
+  min-width: 0;
+}
+.edit-subnode-row .sub-followup-input {
+  font-size: 12px !important;
+  color: var(--text-2) !important;
+  background: var(--canvas) !important;
+  border: 1px solid var(--border-soft) !important;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+.edit-subnode-row .sub-followup-input:focus {
+  border-color: var(--border) !important;
+  background: var(--surface) !important;
 }
 .edit-subnode-row.is-blank input::placeholder {
   color: var(--text-3);
@@ -1441,6 +1454,30 @@ select {
   color: var(--text-3);
   font-size: 11px;
   line-height: 1.4;
+  flex-shrink: 0;
+}
+.board-sub-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.board-sub-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.board-sub-followup {
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.35;
+  cursor: pointer;
+}
+.board-sub-followup:hover {
+  color: var(--text-1);
+  text-decoration: underline;
 }
 
 .sync-mini-tag {
@@ -2356,5 +2393,13 @@ select {
   }
   .edit-subnodes {
     padding: 6px 8px 8px 20px;
+  }
+  .edit-subnode-row {
+    grid-template-columns: 20px 1fr 24px;
+    gap: 5px;
+  }
+  .edit-subnode-row .sub-followup-input {
+    grid-column: 2 / 4;
+    margin-top: 2px;
   }
 }

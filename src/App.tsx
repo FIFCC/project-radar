@@ -707,9 +707,27 @@ export function App() {
   );
 
   const handleUpdateFollowup = useCallback(
-    (boardId: string, nodeId: string, value: string) => {
+    (boardId: string, nodeId: string, value: string, subId?: string) => {
       const nowIso = new Date().toISOString();
       patchBoard(boardId, (b) => {
+        if (subId) {
+          return {
+            ...b,
+            updatedAt: nowIso,
+            nodes: b.nodes.map((n) =>
+              n.id === nodeId
+                ? {
+                    ...n,
+                    subNodes: (n.subNodes ?? []).map((s) =>
+                      s.id === subId
+                        ? { ...s, followup: value, followupUpdatedAt: nowIso }
+                        : s
+                    )
+                  }
+                : n
+            )
+          };
+        }
         if (!b.nodes.length) {
           return {
             ...b,
@@ -1076,9 +1094,9 @@ export function App() {
           onToggleNodeDone={handleToggleNodeDone}
           onToggleSubNodeDone={handleToggleSubNodeDone}
           onAdvanceCycle={handleAdvanceCycle}
-          onOpenFollowupPopover={(boardId, nodeId, x, y) => {
+          onOpenFollowupPopover={(boardId, nodeId, x, y, subId) => {
             setCtxTarget(null);
-            setFollowupTarget({ boardId, nodeId, x, y });
+            setFollowupTarget({ boardId, nodeId, subId, x, y });
           }}
           onCommitRenameBoard={handleCommitRenameBoard}
           onCancelRenameBoard={() => setRenamingBoardId(null)}
@@ -1132,7 +1150,9 @@ export function App() {
         onStartRenameCategory={(catId) => setRenamingCategoryId(catId)}
         onDeleteCategory={handleDeleteCategory}
         onOpenDetail={(boardId) => setDetailState({ boardId, autoFocusTitle: false })}
-        onOpenFollowup={(boardId, nodeId, x, y) => setFollowupTarget({ boardId, nodeId, x, y })}
+        onOpenFollowup={(boardId, nodeId, x, y, subId) =>
+          setFollowupTarget({ boardId, nodeId, subId, x, y })
+        }
         onStartRenameBoard={(boardId) => {
           patchBoard(boardId, (b) => (b.collapsed ? { ...b, collapsed: false } : b));
           setRenamingBoardId(boardId);

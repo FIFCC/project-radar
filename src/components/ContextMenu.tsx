@@ -25,7 +25,7 @@ interface ContextMenuProps {
   onStartRenameCategory: (catId: string) => void;
   onDeleteCategory: (catId: string) => void;
   onOpenDetail: (boardId: string) => void;
-  onOpenFollowup: (boardId: string, nodeId: string, x: number, y: number) => void;
+  onOpenFollowup: (boardId: string, nodeId: string, x: number, y: number, subId?: string) => void;
   onStartRenameBoard: (boardId: string) => void;
   onToggleCollapse: (boardId: string) => void;
   onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
@@ -363,6 +363,16 @@ export function ContextMenu({
           className="ctx-item"
           onClick={() => {
             onClose();
+            onOpenFollowup(board.id, node.id, target.x, target.y, sub.id);
+          }}
+        >
+          <span>更新此小交付跟进</span>
+        </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
             onToggleSubNodeWatch(board.id, node.id, sub.id);
           }}
         >
@@ -424,7 +434,13 @@ export function ContextMenu({
           className="ctx-item"
           onClick={() => {
             onClose();
-            onOpenFollowup(board.id, target.nodeId || activeNode?.id || '', target.x, target.y);
+            onOpenFollowup(
+              board.id,
+              target.nodeId || activeNode?.id || '',
+              target.x,
+              target.y,
+              target.subId
+            );
           }}
         >
           <span>更新跟进状态</span>

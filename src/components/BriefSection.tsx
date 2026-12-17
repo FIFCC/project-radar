@@ -75,7 +75,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             isManualPin: true,
             dotLevel: health.level === 'red' ? 'red' : 'yellow',
             displayText: `${board.title} · ${node.name} / ${sub.name}`,
-            meta: node.followup.trim() || '重点盯',
+            meta: sub.followup?.trim() || node.followup.trim() || '重点盯',
             priority: health.level === 'red' ? 0 : 1
           });
         }
@@ -130,7 +130,7 @@ export function BriefSection({ boards, onFocusBoard }: BriefSectionProps) {
             subId: sub.id,
             boardTitle: board.title,
             detailText: `${node.name} / ${sub.name}`,
-            meta: sub.done ? '已完成待同步' : '小交付'
+            meta: sub.followup?.trim() || (sub.done ? '已完成待同步' : '小交付')
           });
         }
       }

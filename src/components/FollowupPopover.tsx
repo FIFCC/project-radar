@@ -4,6 +4,7 @@ import type { BoardItem, HealthOverride } from '../types/board';
 export interface FollowupPopoverTarget {
   boardId: string;
   nodeId: string;
+  subId?: string;
   x: number;
   y: number;
 }
@@ -12,7 +13,7 @@ interface FollowupPopoverProps {
   target: FollowupPopoverTarget | null;
   boards: BoardItem[];
   onClose: () => void;
-  onUpdateFollowup: (boardId: string, nodeId: string, value: string) => void;
+  onUpdateFollowup: (boardId: string, nodeId: string, value: string, subId?: string) => void;
   onSetStatusOverride: (boardId: string, override: HealthOverride) => void;
 }
 
@@ -38,6 +39,7 @@ export function FollowupPopover({
 
   const board = target ? boards.find((b) => b.id === target.boardId) : undefined;
   const node = board && target ? board.nodes.find((n) => n.id === target.nodeId) ?? board.nodes[0] : undefined;
+  const subNode = node && target?.subId ? node.subNodes?.find((s) => s.id === target.subId) : undefined;
 
   useLayoutEffect(() => {
     if (!target || !popRef.current) return;
@@ -63,7 +65,9 @@ export function FollowupPopover({
   if (!target || !board) return null;
 
   const activeNodeId = node?.id ?? '';
-  const currentVal = node?.followup ?? '';
+  const activeSubId = subNode?.id;
+  const currentVal = subNode ? (subNode.followup ?? '') : (node?.followup ?? '');
+  const headerSubject = subNode ? subNode.name : (board.title.trim() || '未命名');
 
   const statusDefs: Array<[HealthOverride, string, string | null]> = [
     ['auto', '自动', null],
@@ -80,7 +84,7 @@ export function FollowupPopover({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="pop-head">
-        <span>更新跟进 · {board.title.trim() || '未命名'}</span>
+        <span>更新跟进 · {headerSubject}</span>
         <button type="button" className="icon-btn" onClick={onClose}>
           ×
         </button>
@@ -91,7 +95,7 @@ export function FollowupPopover({
         className="pop-input"
         placeholder="输入等待对象或最新进展（实时自动保存）…"
         value={currentVal}
-        onChange={(e) => onUpdateFollowup(board.id, activeNodeId, e.target.value)}
+        onChange={(e) => onUpdateFollowup(board.id, activeNodeId, e.target.value, activeSubId)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === 'Escape') onClose();
         }}
@@ -103,7 +107,7 @@ export function FollowupPopover({
             key={preset}
             type="button"
             className="preset-chip"
-            onClick={() => onUpdateFollowup(board.id, activeNodeId, preset)}
+            onClick={() => onUpdateFollowup(board.id, activeNodeId, preset, activeSubId)}
           >
             {preset}
           </button>

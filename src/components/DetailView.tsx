@@ -48,7 +48,7 @@ function makeBlankNode(nowIso = new Date().toISOString()): ProjectNode {
 }
 
 function makeBlankSubNode(): SubNode {
-  return { id: createId('sub'), name: '', done: false };
+  return { id: createId('sub'), name: '', followup: '', done: false };
 }
 
 function ensureTrailingBlankNode(nodes: ProjectNode[], nowIso: string): ProjectNode[] {
@@ -214,7 +214,16 @@ export function DetailView({
       updatedAt: nowIso,
       nodes: prev.nodes.map((n) => {
         if (n.id !== nodeId) return n;
-        const mapped = (n.subNodes ?? []).map((s) => (s.id === subId ? { ...s, ...patch } : s));
+        const mapped = (n.subNodes ?? []).map((s) =>
+          s.id === subId
+            ? {
+                ...s,
+                ...patch,
+                followupUpdatedAt:
+                  patch.followup !== undefined ? nowIso : s.followupUpdatedAt
+              }
+            : s
+        );
         const ensured = ensureTrailingBlankSub(mapped);
         const validSubs = ensured.filter((s) => s.name.trim().length > 0);
         const allSubDone = validSubs.length > 0 && validSubs.every((s) => s.done);
@@ -796,6 +805,18 @@ export function DetailView({
                                   }
                                 }}
                               />
+                              {!isBlankSub ? (
+                                <input
+                                  className="sub-followup-input"
+                                  placeholder="跟进备注（可选）"
+                                  value={sub.followup ?? ''}
+                                  onChange={(e) =>
+                                    updateSubNode(node.id, sub.id, { followup: e.target.value })
+                                  }
+                                />
+                              ) : (
+                                <span />
+                              )}
                               {!isBlankSub && (
                                 <button
                                   type="button"

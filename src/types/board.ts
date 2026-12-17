@@ -5,6 +5,8 @@ export interface SubNode {
   id: string;
   name: string;
   done: boolean;
+  followup?: string;
+  followupUpdatedAt?: string;
   needWatch?: boolean;
   needSync?: boolean;
 }

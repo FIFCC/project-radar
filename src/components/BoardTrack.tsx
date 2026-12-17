@@ -26,7 +26,13 @@ interface BoardTrackProps {
   onToggleNodeDone: (boardId: string, nodeId: string) => void;
   onToggleSubNodeDone: (boardId: string, nodeId: string, subId: string) => void;
   onAdvanceCycle: (boardId: string) => void;
-  onOpenFollowupPopover: (boardId: string, nodeId: string, x: number, y: number) => void;
+  onOpenFollowupPopover: (
+    boardId: string,
+    nodeId: string,
+    x: number,
+    y: number,
+    subId?: string
+  ) => void;
   onCommitRenameBoard: (boardId: string, name: string) => void;
   onCancelRenameBoard: () => void;
   onCommitRenameNode: (boardId: string, nodeId: string, name: string) => void;
@@ -392,11 +398,37 @@ export function BoardTrack({
                                                 <span className="board-sub-check">
                                                   {sub.done ? '✓' : '○'}
                                                 </span>
-                                                <span className="board-sub-name">{sub.name}</span>
-                                                {sub.needWatch && !sub.done && (
-                                                  <span className="sync-mini-tag">需盯</span>
-                                                )}
-                                                {sub.needSync && <span className="sync-mini-tag">待同步</span>}
+                                                <div className="board-sub-body">
+                                                  <div className="board-sub-top">
+                                                    <span className="board-sub-name">{sub.name}</span>
+                                                    {sub.needWatch && !sub.done && (
+                                                      <span className="sync-mini-tag">需盯</span>
+                                                    )}
+                                                    {sub.needSync && (
+                                                      <span className="sync-mini-tag">待同步</span>
+                                                    )}
+                                                  </div>
+                                                  {!sub.done && sub.followup?.trim() && (
+                                                    <div
+                                                      className="board-sub-followup"
+                                                      title="点击更新此小交付跟进"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        const rect =
+                                                          e.currentTarget.getBoundingClientRect();
+                                                        onOpenFollowupPopover(
+                                                          board.id,
+                                                          node.id,
+                                                          rect.right + 8,
+                                                          rect.top - 20,
+                                                          sub.id
+                                                        );
+                                                      }}
+                                                    >
+                                                      跟进：{sub.followup}
+                                                    </div>
+                                                  )}
+                                                </div>
                                               </div>
                                             ))}
                                           </div>
