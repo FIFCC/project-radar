@@ -528,16 +528,7 @@ export function BriefSection({
             </button>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {!collapsed && (
-            <button
-              type="button"
-              className="btn-ghost brief-mobile-pop-btn"
-              onClick={() => setPopupKind(mobileTab)}
-            >
-              弹出 ⤢
-            </button>
-          )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button type="button" className="btn-ghost" onClick={() => setCollapsed((v) => !v)}>
             {collapsed ? '展开' : '收起'}
           </button>
@@ -557,7 +548,7 @@ export function BriefSection({
                 title="弹出查看全部「需要盯的进度」"
                 onClick={() => setPopupKind('watch')}
               >
-                全部 ⤢
+                弹出 ⤢
               </button>
             </span>
           </div>
@@ -576,7 +567,7 @@ export function BriefSection({
                 title="弹出查看全部「需要同步的信息」"
                 onClick={() => setPopupKind('sync')}
               >
-                全部 ⤢
+                弹出 ⤢
               </button>
             </span>
           </div>
@@ -604,7 +595,7 @@ export function BriefSection({
                 title="弹出查看全部「随手小事」"
                 onClick={() => setPopupKind('quick')}
               >
-                全部 ⤢
+                弹出 ⤢
               </button>
             </span>
           </div>
@@ -618,21 +609,21 @@ export function BriefSection({
       {popupKind && (
         <div className="brief-modal-backdrop" onClick={() => setPopupKind(null)}>
           <div className="modal-card brief-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
+            <div className="modal-head brief-modal-head">
               <div className="brief-modal-tabs">
                 <button
                   type="button"
                   className={`brief-tab-btn ${popupKind === 'watch' ? 'active' : ''}`}
                   onClick={() => setPopupKind('watch')}
                 >
-                  需要盯的进度 ({watchEntries.length})
+                  需盯 ({watchEntries.length})
                 </button>
                 <button
                   type="button"
                   className={`brief-tab-btn ${popupKind === 'sync' ? 'active' : ''}`}
                   onClick={() => setPopupKind('sync')}
                 >
-                  需要同步的信息 ({syncEntries.length})
+                  需同步 ({syncEntries.length})
                 </button>
                 <button
                   type="button"
@@ -642,14 +633,14 @@ export function BriefSection({
                   随手小事 ({pendingQuickCount})
                 </button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 {popupKind === 'quick' && doneQuickCount > 0 && (
                   <button
                     type="button"
                     className="btn-ghost"
                     onClick={onClearDoneQuickTasks}
                   >
-                    清理已完成
+                    清理
                   </button>
                 )}
                 <button

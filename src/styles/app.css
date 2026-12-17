@@ -458,8 +458,9 @@ select {
   background: var(--surface-hover);
 }
 
-.brief-mobile-pop-btn {
-  display: none;
+.brief-modal-head {
+  gap: 8px;
+  padding: 12px 14px;
 }
 
 .brief-list {
@@ -2482,9 +2483,6 @@ select {
   .brief-mobile-tabs {
     display: inline-flex;
   }
-  .brief-mobile-pop-btn {
-    display: inline-flex;
-  }
   .brief-head .btn-ghost {
     padding: 3px 7px;
     font-size: 11px;
@@ -2499,11 +2497,16 @@ select {
     gap: 0;
   }
   .brief-box-label {
-    display: none;
+    display: flex;
+    margin-bottom: 6px;
+  }
+  .brief-pop-btn {
+    padding: 2px 8px;
+    font-size: 11px;
   }
   .brief-box {
-    padding: 6px 9px;
-    height: 132px;
+    padding: 7px 9px;
+    height: 148px;
   }
   .brief-box.mobile-hidden {
     display: none;
