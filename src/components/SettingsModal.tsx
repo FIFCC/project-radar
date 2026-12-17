@@ -247,9 +247,18 @@ export function SettingsModal({
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => {
-                  const base = window.location.href.split('?')[0];
-                  window.location.replace(`${base}?v=${Date.now()}`);
+                onClick={async () => {
+                  try {
+                    if ('caches' in window) {
+                      const keys = await caches.keys();
+                      await Promise.all(keys.map((k) => caches.delete(k)));
+                    }
+                  } catch {
+                    // ignore
+                  }
+                  const url = new URL(window.location.href);
+                  url.searchParams.set('v', String(Date.now()));
+                  window.location.replace(url.toString());
                 }}
               >
                 刷新到最新版（手机端推荐）

@@ -140,6 +140,8 @@ export function App() {
   const pushTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
+  const syncPressTimerRef = useRef<number | null>(null);
+  const syncLongPressedRef = useRef(false);
 
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
@@ -1429,8 +1431,54 @@ export function App() {
           <button
             type="button"
             className={`sync-pill ${syncStatus}`}
-            title={syncError || '点击立即同步或配置私人 GitHub 同步'}
+            title={syncError || '点击立即同步 · 长按或右键打开同步与设置'}
+            onPointerDown={(e) => {
+              if (e.button === 2) return;
+              syncLongPressedRef.current = false;
+              if (syncPressTimerRef.current) window.clearTimeout(syncPressTimerRef.current);
+              const btn = e.currentTarget;
+              btn.classList.add('long-pressing');
+              syncPressTimerRef.current = window.setTimeout(() => {
+                syncPressTimerRef.current = null;
+                syncLongPressedRef.current = true;
+                btn.classList.remove('long-pressing');
+                setSettingsOpen(true);
+              }, 420);
+            }}
+            onPointerUp={(e) => {
+              e.currentTarget.classList.remove('long-pressing');
+              if (syncPressTimerRef.current) {
+                window.clearTimeout(syncPressTimerRef.current);
+                syncPressTimerRef.current = null;
+              }
+            }}
+            onPointerLeave={(e) => {
+              e.currentTarget.classList.remove('long-pressing');
+              if (syncPressTimerRef.current) {
+                window.clearTimeout(syncPressTimerRef.current);
+                syncPressTimerRef.current = null;
+              }
+            }}
+            onPointerCancel={(e) => {
+              e.currentTarget.classList.remove('long-pressing');
+              if (syncPressTimerRef.current) {
+                window.clearTimeout(syncPressTimerRef.current);
+                syncPressTimerRef.current = null;
+              }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (syncPressTimerRef.current) {
+                window.clearTimeout(syncPressTimerRef.current);
+                syncPressTimerRef.current = null;
+              }
+              setSettingsOpen(true);
+            }}
             onClick={() => {
+              if (syncLongPressedRef.current) {
+                syncLongPressedRef.current = false;
+                return;
+              }
               if (syncStatus === 'unconfigured' || syncStatus === 'error') {
                 setSettingsOpen(true);
               } else {
@@ -1448,14 +1496,6 @@ export function App() {
                 ? '同步异常'
                 : '已同步'}
             </span>
-          </button>
-          <button
-            type="button"
-            className="sync-pill"
-            title="打开同步与设置"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <span>设置</span>
           </button>
           <span className="mobile-count-badge">{activeBoardCount} 项</span>
         </div>
