@@ -305,6 +305,7 @@ export function BriefSection({
           data-sub-id={entry.subId || ''}
           data-quick-id={entry.quickTaskId || ''}
           data-brief-kind="watch"
+          title={`${entry.displayText} — ${entry.meta}`}
           onClick={() => {
             if (entry.boardId) {
               if (inPopup) setPopupKind(null);
@@ -337,6 +338,7 @@ export function BriefSection({
           data-sub-id={entry.subId || ''}
           data-quick-id={entry.quickTaskId || ''}
           data-brief-kind="sync"
+          title={`${entry.prefix} · ${entry.detailText} — ${entry.meta}`}
           onClick={() => {
             if (entry.boardId) {
               if (inPopup) setPopupKind(null);
