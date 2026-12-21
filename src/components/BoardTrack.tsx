@@ -11,6 +11,7 @@ import {
   isBlankBoard,
   isNodeCompleted
 } from '../services/healthEngine';
+import { clearFlosDrag, startFlosDrag } from '../services/dragPayload';
 
 interface BoardTrackProps {
   boards: BoardItem[];
@@ -74,6 +75,7 @@ export function BoardTrack({
   const [overBoardId, setOverBoardId] = useState<string | null>(null);
   const [dragNode, setDragNode] = useState<{ boardId: string; nodeId: string } | null>(null);
   const [overNode, setOverNode] = useState<{ boardId: string; nodeId: string } | null>(null);
+  const [dragSubId, setDragSubId] = useState<string | null>(null);
   const boardRenameRef = useRef<HTMLInputElement>(null);
   const nodeRenameRef = useRef<HTMLInputElement>(null);
 
@@ -196,13 +198,17 @@ export function BoardTrack({
                 data-ctx="board"
                 data-board-id={board.id}
                 onDragStart={(e) => {
-                  if (dragNode) return;
+                  if (dragNode || dragSubId) return;
                   setDragBoardId(board.id);
                   e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', `board:${board.id}`);
+                  startFlosDrag(
+                    e.dataTransfer,
+                    { source: 'board', boardId: board.id },
+                    `board:${board.id}`
+                  );
                 }}
                 onDragOver={(e) => {
-                  if (!dragBoardId || dragBoardId === board.id || dragNode) return;
+                  if (!dragBoardId || dragBoardId === board.id || dragNode || dragSubId) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
                   setOverBoardId(board.id);
@@ -211,17 +217,19 @@ export function BoardTrack({
                   if (overBoardId === board.id) setOverBoardId(null);
                 }}
                 onDrop={(e) => {
-                  if (!dragBoardId || dragNode) return;
+                  if (!dragBoardId || dragNode || dragSubId) return;
                   e.preventDefault();
                   if (dragBoardId !== board.id) {
                     onReorderBoards(dragBoardId, board.id);
                   }
                   setDragBoardId(null);
                   setOverBoardId(null);
+                  clearFlosDrag();
                 }}
                 onDragEnd={() => {
                   setDragBoardId(null);
                   setOverBoardId(null);
+                  clearFlosDrag();
                 }}
               >
                 {/* Mac 折叠窄竖条：底部方框清爽显示百分比，点击依然可直接更新跟进 */}
@@ -386,7 +394,11 @@ export function BoardTrack({
                                   setDragBoardId(null);
                                   setDragNode({ boardId: board.id, nodeId: node.id });
                                   e.dataTransfer.effectAllowed = 'move';
-                                  e.dataTransfer.setData('text/plain', `node:${node.id}`);
+                                  startFlosDrag(
+                                    e.dataTransfer,
+                                    { source: 'node', boardId: board.id, nodeId: node.id },
+                                    `node:${node.id}`
+                                  );
                                 }}
                                 onDragOver={(e) => {
                                   if (
@@ -412,11 +424,13 @@ export function BoardTrack({
                                   }
                                   setDragNode(null);
                                   setOverNode(null);
+                                  clearFlosDrag();
                                 }}
                                 onDragEnd={(e) => {
                                   e.stopPropagation();
                                   setDragNode(null);
                                   setOverNode(null);
+                                  clearFlosDrag();
                                 }}
                               >
                                 {isRenamingThis ? (
@@ -475,11 +489,37 @@ export function BoardTrack({
                                             {validSubs.map((sub) => (
                                               <div
                                                 key={sub.id}
-                                                className={`board-sub-item ${sub.done ? 'done' : ''}`}
+                                                draggable
+                                                className={`board-sub-item ${sub.done ? 'done' : ''} ${
+                                                  dragSubId === sub.id ? 'is-dragging' : ''
+                                                }`}
                                                 data-ctx="subnode"
                                                 data-board-id={board.id}
                                                 data-node-id={node.id}
                                                 data-sub-id={sub.id}
+                                                title="可拖动到顶部「今日聚焦」任一栏"
+                                                onDragStart={(e) => {
+                                                  e.stopPropagation();
+                                                  setDragBoardId(null);
+                                                  setDragNode(null);
+                                                  setDragSubId(sub.id);
+                                                  e.dataTransfer.effectAllowed = 'move';
+                                                  startFlosDrag(
+                                                    e.dataTransfer,
+                                                    {
+                                                      source: 'subnode',
+                                                      boardId: board.id,
+                                                      nodeId: node.id,
+                                                      subId: sub.id
+                                                    },
+                                                    `sub:${sub.id}`
+                                                  );
+                                                }}
+                                                onDragEnd={(e) => {
+                                                  e.stopPropagation();
+                                                  setDragSubId(null);
+                                                  clearFlosDrag();
+                                                }}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   onToggleSubNodeDone(board.id, node.id, sub.id);

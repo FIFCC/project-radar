@@ -10,6 +10,14 @@ import {
   isNodeCompleted,
   parseYmd
 } from '../services/healthEngine';
+import {
+  clearFlosDrag,
+  getActiveFlosDrag,
+  readFlosDragFromDrop,
+  startFlosDrag,
+  type BriefBoxKind,
+  type FlosDragPayload
+} from '../services/dragPayload';
 
 interface BriefSectionProps {
   boards: BoardItem[];
@@ -24,6 +32,7 @@ interface BriefSectionProps {
   onCancelRenameQuickTask: () => void;
   onReorderQuickTasks: (fromId: string, toId: string) => void;
   onClearDoneQuickTasks: () => void;
+  onDropToBriefBox: (payload: FlosDragPayload, targetBox: BriefBoxKind) => void;
 }
 
 interface WatchBriefEntry {
@@ -90,7 +99,8 @@ export function BriefSection({
   onCommitRenameQuickTask,
   onCancelRenameQuickTask,
   onReorderQuickTasks,
-  onClearDoneQuickTasks
+  onClearDoneQuickTasks,
+  onDropToBriefBox
 }: BriefSectionProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<'watch' | 'sync' | 'quick'>('watch');
@@ -101,6 +111,8 @@ export function BriefSection({
   const [dragQuickId, setDragQuickId] = useState<string | null>(null);
   const [overQuickId, setOverQuickId] = useState<string | null>(null);
   const [highlightQuickId, setHighlightQuickId] = useState<string | null>(null);
+  const [dropBox, setDropBox] = useState<BriefBoxKind | null>(null);
+  const [draggingBriefKey, setDraggingBriefKey] = useState<string | null>(null);
 
   const renameRef = useRef<HTMLInputElement>(null);
 
@@ -291,6 +303,36 @@ export function BriefSection({
     ...quickTasks.filter((t) => t.done)
   ];
 
+  const canAcceptBoxDrop = (targetBox: BriefBoxKind): boolean => {
+    const payload = getActiveFlosDrag();
+    if (!payload) return false;
+    if (payload.fromBox === targetBox) return false;
+    return true;
+  };
+
+  const makeBoxDropHandlers = (targetBox: BriefBoxKind) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!canAcceptBoxDrop(targetBox)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (dropBox !== targetBox) setDropBox(targetBox);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (dropBox !== targetBox) return;
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        setDropBox(null);
+      }
+    },
+    onDrop: (e: React.DragEvent) => {
+      const payload = readFlosDragFromDrop(e.dataTransfer);
+      setDropBox(null);
+      if (!payload || payload.fromBox === targetBox) return;
+      e.preventDefault();
+      clearFlosDrag();
+      onDropToBriefBox(payload, targetBox);
+    }
+  });
+
   const renderWatchItems = (inPopup = false) =>
     watchEntries.length === 0 ? (
       <div className="brief-empty">暂无紧迫事项</div>
@@ -298,7 +340,8 @@ export function BriefSection({
       watchEntries.map((entry) => (
         <div
           key={entry.key}
-          className="brief-item"
+          draggable
+          className={`brief-item ${draggingBriefKey === entry.key ? 'is-dragging' : ''}`}
           data-ctx="brief"
           data-board-id={entry.boardId || ''}
           data-node-id={entry.nodeId || ''}
@@ -306,6 +349,27 @@ export function BriefSection({
           data-quick-id={entry.quickTaskId || ''}
           data-brief-kind="watch"
           title={`${entry.displayText} — ${entry.meta}`}
+          onDragStart={(e) => {
+            setDraggingBriefKey(entry.key);
+            e.dataTransfer.effectAllowed = 'move';
+            startFlosDrag(
+              e.dataTransfer,
+              {
+                source: 'brief',
+                fromBox: 'watch',
+                boardId: entry.boardId,
+                nodeId: entry.nodeId,
+                subId: entry.subId,
+                quickTaskId: entry.quickTaskId
+              },
+              entry.key
+            );
+          }}
+          onDragEnd={() => {
+            setDraggingBriefKey(null);
+            setDropBox(null);
+            clearFlosDrag();
+          }}
           onClick={() => {
             if (entry.boardId) {
               if (inPopup) setPopupKind(null);
@@ -331,7 +395,8 @@ export function BriefSection({
       syncEntries.map((entry) => (
         <div
           key={entry.key}
-          className="brief-item"
+          draggable
+          className={`brief-item ${draggingBriefKey === entry.key ? 'is-dragging' : ''}`}
           data-ctx="brief"
           data-board-id={entry.boardId || ''}
           data-node-id={entry.nodeId || ''}
@@ -339,6 +404,27 @@ export function BriefSection({
           data-quick-id={entry.quickTaskId || ''}
           data-brief-kind="sync"
           title={`${entry.prefix} · ${entry.detailText} — ${entry.meta}`}
+          onDragStart={(e) => {
+            setDraggingBriefKey(entry.key);
+            e.dataTransfer.effectAllowed = 'move';
+            startFlosDrag(
+              e.dataTransfer,
+              {
+                source: 'brief',
+                fromBox: 'sync',
+                boardId: entry.boardId,
+                nodeId: entry.nodeId,
+                subId: entry.subId,
+                quickTaskId: entry.quickTaskId
+              },
+              entry.key
+            );
+          }}
+          onDragEnd={() => {
+            setDraggingBriefKey(null);
+            setDropBox(null);
+            clearFlosDrag();
+          }}
           onClick={() => {
             if (entry.boardId) {
               if (inPopup) setPopupKind(null);
@@ -405,11 +491,16 @@ export function BriefSection({
             onDragStart={(e) => {
               setDragQuickId(task.id);
               e.dataTransfer.effectAllowed = 'move';
-              e.dataTransfer.setData('text/plain', `qt:${task.id}`);
+              startFlosDrag(
+                e.dataTransfer,
+                { source: 'quicktask', fromBox: 'quick', quickTaskId: task.id },
+                `qt:${task.id}`
+              );
             }}
             onDragOver={(e) => {
               if (!dragQuickId || dragQuickId === task.id) return;
               e.preventDefault();
+              e.stopPropagation();
               e.dataTransfer.dropEffect = 'move';
               setOverQuickId(task.id);
             }}
@@ -419,13 +510,17 @@ export function BriefSection({
             onDrop={(e) => {
               if (!dragQuickId) return;
               e.preventDefault();
+              e.stopPropagation();
               if (dragQuickId !== task.id) onReorderQuickTasks(dragQuickId, task.id);
               setDragQuickId(null);
               setOverQuickId(null);
+              clearFlosDrag();
             }}
             onDragEnd={() => {
               setDragQuickId(null);
               setOverQuickId(null);
+              setDropBox(null);
+              clearFlosDrag();
             }}
           >
             {isRenaming ? (
@@ -539,9 +634,14 @@ export function BriefSection({
 
       <div className={`brief-grid brief-grid-3 ${collapsed ? 'hidden' : ''}`}>
         {/* 栏 1：需要盯的进度 */}
-        <div className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''}`}>
+        <div
+          className={`brief-box ${mobileTab !== 'watch' ? 'mobile-hidden' : ''} ${
+            dropBox === 'watch' ? 'drop-target' : ''
+          }`}
+          {...makeBoxDropHandlers('watch')}
+        >
           <div className="brief-box-label">
-            <span>需要盯的进度</span>
+            <span>{dropBox === 'watch' ? '松手移入「需要盯的进度」' : '需要盯的进度'}</span>
             <span className="brief-box-tools">
               <span>{watchEntries.length} 项</span>
               <button
@@ -558,9 +658,14 @@ export function BriefSection({
         </div>
 
         {/* 栏 2：需要同步的信息 */}
-        <div className={`brief-box ${mobileTab !== 'sync' ? 'mobile-hidden' : ''}`}>
+        <div
+          className={`brief-box ${mobileTab !== 'sync' ? 'mobile-hidden' : ''} ${
+            dropBox === 'sync' ? 'drop-target' : ''
+          }`}
+          {...makeBoxDropHandlers('sync')}
+        >
           <div className="brief-box-label">
-            <span>需要同步的信息</span>
+            <span>{dropBox === 'sync' ? '松手移入「需要同步的信息」' : '需要同步的信息'}</span>
             <span className="brief-box-tools">
               <span>{syncEntries.length} 条</span>
               <button
@@ -577,9 +682,14 @@ export function BriefSection({
         </div>
 
         {/* 栏 3：随手小事速记（随时新建，可一键转到左边两栏） */}
-        <div className={`brief-box quick-box ${mobileTab !== 'quick' ? 'mobile-hidden' : ''}`}>
+        <div
+          className={`brief-box quick-box ${mobileTab !== 'quick' ? 'mobile-hidden' : ''} ${
+            dropBox === 'quick' ? 'drop-target' : ''
+          }`}
+          {...makeBoxDropHandlers('quick')}
+        >
           <div className="brief-box-label">
-            <span>随手小事（速记）</span>
+            <span>{dropBox === 'quick' ? '松手移入「随手小事」' : '随手小事（速记）'}</span>
             <span className="brief-box-tools">
               {doneQuickCount > 0 && (
                 <button
@@ -615,22 +725,31 @@ export function BriefSection({
               <div className="brief-modal-tabs">
                 <button
                   type="button"
-                  className={`brief-tab-btn ${popupKind === 'watch' ? 'active' : ''}`}
+                  className={`brief-tab-btn ${popupKind === 'watch' ? 'active' : ''} ${
+                    dropBox === 'watch' ? 'drop-target-tab' : ''
+                  }`}
                   onClick={() => setPopupKind('watch')}
+                  {...makeBoxDropHandlers('watch')}
                 >
                   需盯 ({watchEntries.length})
                 </button>
                 <button
                   type="button"
-                  className={`brief-tab-btn ${popupKind === 'sync' ? 'active' : ''}`}
+                  className={`brief-tab-btn ${popupKind === 'sync' ? 'active' : ''} ${
+                    dropBox === 'sync' ? 'drop-target-tab' : ''
+                  }`}
                   onClick={() => setPopupKind('sync')}
+                  {...makeBoxDropHandlers('sync')}
                 >
                   需同步 ({syncEntries.length})
                 </button>
                 <button
                   type="button"
-                  className={`brief-tab-btn ${popupKind === 'quick' ? 'active' : ''}`}
+                  className={`brief-tab-btn ${popupKind === 'quick' ? 'active' : ''} ${
+                    dropBox === 'quick' ? 'drop-target-tab' : ''
+                  }`}
                   onClick={() => setPopupKind('quick')}
+                  {...makeBoxDropHandlers('quick')}
                 >
                   随手小事 ({pendingQuickCount})
                 </button>

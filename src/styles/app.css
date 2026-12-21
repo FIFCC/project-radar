@@ -422,6 +422,20 @@ select {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+}
+.brief-box.drop-target {
+  border-color: var(--text-1);
+  border-style: dashed;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px rgba(31, 35, 40, 0.1);
+}
+.brief-box.drop-target .brief-box-label {
+  color: var(--text-1);
+}
+.brief-tab-btn.drop-target-tab {
+  background: var(--text-1);
+  color: #ffffff;
 }
 
 .brief-box-label {

@@ -23,6 +23,7 @@ import {
   isNodeCompleted
 } from './services/healthEngine';
 import { isGithubSyncConfigured, smartSyncWithGithub } from './services/githubSync';
+import type { BriefBoxKind, FlosDragPayload } from './services/dragPayload';
 import { BriefSection } from './components/BriefSection';
 import { LeftRail } from './components/LeftRail';
 import { BoardTrack } from './components/BoardTrack';
@@ -940,6 +941,284 @@ export function App() {
     [workspace.quickTasks, commitWorkspace, notify]
   );
 
+  const handleDropToBriefBox = useCallback(
+    (payload: FlosDragPayload, targetBox: BriefBoxKind) => {
+      const nowIso = new Date().toISOString();
+      const fromBox = payload.fromBox;
+
+      // 1. 来源是「随手小事」（来自随手小事栏或来自需盯/需同步中的小事条目）
+      if (payload.quickTaskId) {
+        const taskId = payload.quickTaskId;
+        const task = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
+        if (!task) return;
+
+        if (targetBox === 'watch') {
+          commitWorkspace((prev) => ({
+            ...prev,
+            quickTasks: (prev.quickTasks ?? []).map((t) =>
+              t.id === taskId
+                ? {
+                    ...t,
+                    done: false,
+                    needWatch: true,
+                    needSync: fromBox === 'sync' ? false : t.needSync,
+                    updatedAt: nowIso
+                  }
+                : t
+            )
+          }));
+          notify(
+            fromBox === 'sync'
+              ? `已将「${task.title}」移至「需要盯的进度」`
+              : `已将「${task.title}」加入「需要盯的进度」`
+          );
+          return;
+        }
+
+        if (targetBox === 'sync') {
+          commitWorkspace((prev) => ({
+            ...prev,
+            quickTasks: (prev.quickTasks ?? []).map((t) =>
+              t.id === taskId
+                ? {
+                    ...t,
+                    needSync: true,
+                    needWatch: fromBox === 'watch' ? false : t.needWatch,
+                    updatedAt: nowIso
+                  }
+                : t
+            )
+          }));
+          notify(
+            fromBox === 'watch'
+              ? `已将「${task.title}」移至「需要同步的信息」`
+              : `已将「${task.title}」加入「需要同步的信息」`
+          );
+          return;
+        }
+
+        if (targetBox === 'quick') {
+          commitWorkspace((prev) => ({
+            ...prev,
+            quickTasks: (prev.quickTasks ?? []).map((t) =>
+              t.id === taskId
+                ? {
+                    ...t,
+                    needWatch: fromBox === 'watch' ? false : t.needWatch,
+                    needSync: fromBox === 'sync' ? false : t.needSync,
+                    updatedAt: nowIso
+                  }
+                : t
+            )
+          }));
+          notify(`已将「${task.title}」移回「随手小事」`);
+          return;
+        }
+        return;
+      }
+
+      // 2. 来源是项目 / 阶段节点 / 小交付
+      if (!payload.boardId) return;
+      const board = workspace.boards.find((b) => b.id === payload.boardId);
+      if (!board) return;
+      const node = payload.nodeId ? board.nodes.find((n) => n.id === payload.nodeId) : undefined;
+      const sub =
+        node && payload.subId ? node.subNodes?.find((s) => s.id === payload.subId) : undefined;
+
+      const itemLabel = sub
+        ? `${board.title || '未命名'} · ${sub.name}`
+        : node
+        ? `${board.title || '未命名'} · ${node.name}`
+        : board.title || '未命名项目';
+
+      // 2A. 拖到「随手小事」：新建对应随手小事（若是来自需盯/需同步的框间移动，同时移出原框）
+      if (targetBox === 'quick') {
+        const newTask: QuickTask = {
+          id: createId('qt'),
+          title: itemLabel,
+          done: false,
+          dueDate: sub?.dueDate || node?.dueDate || board.ddlDate || '',
+          followup:
+            sub?.followup?.trim() || node?.followup?.trim() || board.syncSummary?.trim() || '',
+          followupUpdatedAt: nowIso,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        };
+
+        commitWorkspace((prev) => ({
+          ...prev,
+          quickTasks: [newTask, ...(prev.quickTasks ?? [])],
+          boards:
+            fromBox === 'watch' || fromBox === 'sync'
+              ? prev.boards.map((b) => {
+                  if (b.id !== board.id) return b;
+                  if (sub && node) {
+                    return {
+                      ...b,
+                      updatedAt: nowIso,
+                      nodes: b.nodes.map((n) =>
+                        n.id === node.id
+                          ? {
+                              ...n,
+                              subNodes: (n.subNodes ?? []).map((s) =>
+                                s.id === sub.id
+                                  ? {
+                                      ...s,
+                                      needWatch: fromBox === 'watch' ? false : s.needWatch,
+                                      needSync: fromBox === 'sync' ? false : s.needSync
+                                    }
+                                  : s
+                              )
+                            }
+                          : n
+                      )
+                    };
+                  }
+                  if (node) {
+                    return {
+                      ...b,
+                      updatedAt: nowIso,
+                      nodes: b.nodes.map((n) =>
+                        n.id === node.id
+                          ? {
+                              ...n,
+                              needWatch: fromBox === 'watch' ? false : n.needWatch,
+                              needSync: fromBox === 'sync' ? false : n.needSync
+                            }
+                          : n
+                      )
+                    };
+                  }
+                  return {
+                    ...b,
+                    needSync: fromBox === 'sync' ? false : b.needSync,
+                    updatedAt: nowIso
+                  };
+                })
+              : prev.boards
+        }));
+        notify(
+          fromBox
+            ? `已将「${itemLabel}」移至「随手小事」`
+            : `已将「${itemLabel}」加入「随手小事」`
+        );
+        return;
+      }
+
+      // 2B. 拖到「需要盯的进度」
+      if (targetBox === 'watch') {
+        if (sub && node) {
+          patchBoard(board.id, (b) => ({
+            ...b,
+            updatedAt: nowIso,
+            nodes: b.nodes.map((n) => {
+              if (n.id !== node.id) return n;
+              const nextSubs = (n.subNodes ?? []).map((s) =>
+                s.id === sub.id
+                  ? {
+                      ...s,
+                      done: false,
+                      needWatch: true,
+                      needSync: fromBox === 'sync' ? false : s.needSync
+                    }
+                  : s
+              );
+              return { ...n, done: false, subNodes: nextSubs };
+            })
+          }));
+        } else if (node) {
+          patchBoard(board.id, (b) => ({
+            ...b,
+            updatedAt: nowIso,
+            nodes: b.nodes.map((n) =>
+              n.id === node.id
+                ? {
+                    ...n,
+                    done: false,
+                    needWatch: true,
+                    needSync: fromBox === 'sync' ? false : n.needSync
+                  }
+                : n
+            )
+          }));
+        } else {
+          const targetNode =
+            board.nodes.find((n) => !isNodeCompleted(n) && n.name.trim()) ??
+            board.nodes.find((n) => n.name.trim());
+          patchBoard(board.id, (b) => ({
+            ...b,
+            needSync: fromBox === 'sync' ? false : b.needSync,
+            statusOverride: targetNode ? b.statusOverride : 'yellow',
+            updatedAt: nowIso,
+            nodes: targetNode
+              ? b.nodes.map((n) =>
+                  n.id === targetNode.id ? { ...n, done: false, needWatch: true } : n
+                )
+              : b.nodes
+          }));
+        }
+        notify(
+          fromBox === 'sync'
+            ? `已将「${itemLabel}」移至「需要盯的进度」`
+            : `已将「${itemLabel}」加入「需要盯的进度」`
+        );
+        return;
+      }
+
+      // 2C. 拖到「需要同步的信息」
+      if (targetBox === 'sync') {
+        if (sub && node) {
+          patchBoard(board.id, (b) => ({
+            ...b,
+            updatedAt: nowIso,
+            nodes: b.nodes.map((n) =>
+              n.id === node.id
+                ? {
+                    ...n,
+                    subNodes: (n.subNodes ?? []).map((s) =>
+                      s.id === sub.id
+                        ? {
+                            ...s,
+                            needSync: true,
+                            needWatch: fromBox === 'watch' ? false : s.needWatch
+                          }
+                        : s
+                    )
+                  }
+                : n
+            )
+          }));
+        } else if (node) {
+          patchBoard(board.id, (b) => ({
+            ...b,
+            updatedAt: nowIso,
+            nodes: b.nodes.map((n) =>
+              n.id === node.id
+                ? {
+                    ...n,
+                    needSync: true,
+                    needWatch: fromBox === 'watch' ? false : n.needWatch
+                  }
+                : n
+            )
+          }));
+        } else {
+          patchBoard(board.id, (b) => ({
+            ...b,
+            needSync: true,
+            updatedAt: nowIso
+          }));
+        }
+        notify(
+          fromBox === 'watch'
+            ? `已将「${itemLabel}」移至「需要同步的信息」`
+            : `已将「${itemLabel}」加入「需要同步的信息」`
+        );
+      }
+    },
+    [workspace.quickTasks, workspace.boards, commitWorkspace, patchBoard, notify]
+  );
+
   const handlePromoteQuickTask = useCallback(
     (taskId: string) => {
       const task = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
@@ -1515,6 +1794,7 @@ export function App() {
         onCancelRenameQuickTask={() => setRenamingQuickTaskId(null)}
         onReorderQuickTasks={handleReorderQuickTasks}
         onClearDoneQuickTasks={handleClearDoneQuickTasks}
+        onDropToBriefBox={handleDropToBriefBox}
       />
 
       {/* 主体工作区：左侧新建+分类+归档 + 右侧时间轴竖向看板 */}
@@ -1651,6 +1931,7 @@ export function App() {
         onMoveQuickTaskOrder={handleMoveQuickTaskOrder}
         onPromoteQuickTask={handlePromoteQuickTask}
         onDeleteQuickTask={handleDeleteQuickTask}
+        onMoveBriefItem={handleDropToBriefBox}
       />
 
       {/* 原地更新跟进轻浮层 */}

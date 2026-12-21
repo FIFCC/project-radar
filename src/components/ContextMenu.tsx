@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { BoardItem, Category, HealthOverride, QuickTask } from '../types/board';
 import { getActiveNodeIndex, toYmd } from '../services/healthEngine';
+import type { BriefBoxKind, FlosDragPayload } from '../services/dragPayload';
 
 export type ContextTarget =
   | { type: 'category'; catId: string; x: number; y: number }
@@ -61,6 +62,7 @@ interface ContextMenuProps {
   onMoveQuickTaskOrder: (taskId: string, dir: -1 | 1) => void;
   onPromoteQuickTask: (taskId: string) => void;
   onDeleteQuickTask: (taskId: string) => void;
+  onMoveBriefItem: (payload: FlosDragPayload, targetBox: BriefBoxKind) => void;
 }
 
 export function ContextMenu({
@@ -104,7 +106,8 @@ export function ContextMenu({
   onStartRenameQuickTask,
   onMoveQuickTaskOrder,
   onPromoteQuickTask,
-  onDeleteQuickTask
+  onDeleteQuickTask,
+  onMoveBriefItem
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: -9999 });
@@ -504,6 +507,19 @@ export function ContextMenu({
         >
           <span>{sub.needSync ? '移出「需同步信息」' : '加入首页「需同步信息」'}</span>
         </button>
+        <button
+          type="button"
+          className="ctx-item"
+          onClick={() => {
+            onClose();
+            onMoveBriefItem(
+              { source: 'subnode', boardId: board.id, nodeId: node.id, subId: sub.id },
+              'quick'
+            );
+          }}
+        >
+          <span>加入「随手小事」</span>
+        </button>
         <div className="ctx-sep" />
         <div className="ctx-sub-row">
           <span>时间点</span>
@@ -709,6 +725,55 @@ export function ContextMenu({
             <span>转为正式项目 →</span>
           </button>
           <div className="ctx-sep" />
+          <div className="ctx-sub-row">
+            <span>移到</span>
+            <div className="status-picks">
+              {target.briefKind !== 'watch' && (
+                <button
+                  type="button"
+                  className="status-pick"
+                  onClick={() => {
+                    onMoveBriefItem(
+                      { source: 'brief', fromBox: target.briefKind, quickTaskId: task.id },
+                      'watch'
+                    );
+                    onClose();
+                  }}
+                >
+                  需盯
+                </button>
+              )}
+              {target.briefKind !== 'sync' && (
+                <button
+                  type="button"
+                  className="status-pick"
+                  onClick={() => {
+                    onMoveBriefItem(
+                      { source: 'brief', fromBox: target.briefKind, quickTaskId: task.id },
+                      'sync'
+                    );
+                    onClose();
+                  }}
+                >
+                  需同步
+                </button>
+              )}
+              <button
+                type="button"
+                className="status-pick"
+                onClick={() => {
+                  onMoveBriefItem(
+                    { source: 'brief', fromBox: target.briefKind, quickTaskId: task.id },
+                    'quick'
+                  );
+                  onClose();
+                }}
+              >
+                随手记
+              </button>
+            </div>
+          </div>
+          <div className="ctx-sep" />
           {target.briefKind === 'watch' ? (
             <button
               type="button"
@@ -778,6 +843,73 @@ export function ContextMenu({
           >
             <span>更新跟进状态</span>
           </button>
+          <div className="ctx-sep" />
+          <div className="ctx-sub-row">
+            <span>移到</span>
+            <div className="status-picks">
+              {target.briefKind !== 'watch' && (
+                <button
+                  type="button"
+                  className="status-pick"
+                  onClick={() => {
+                    onMoveBriefItem(
+                      {
+                        source: 'brief',
+                        fromBox: target.briefKind,
+                        boardId: board.id,
+                        nodeId: target.nodeId,
+                        subId: target.subId
+                      },
+                      'watch'
+                    );
+                    onClose();
+                  }}
+                >
+                  需盯
+                </button>
+              )}
+              {target.briefKind !== 'sync' && (
+                <button
+                  type="button"
+                  className="status-pick"
+                  onClick={() => {
+                    onMoveBriefItem(
+                      {
+                        source: 'brief',
+                        fromBox: target.briefKind,
+                        boardId: board.id,
+                        nodeId: target.nodeId,
+                        subId: target.subId
+                      },
+                      'sync'
+                    );
+                    onClose();
+                  }}
+                >
+                  需同步
+                </button>
+              )}
+              <button
+                type="button"
+                className="status-pick"
+                onClick={() => {
+                  onMoveBriefItem(
+                    {
+                      source: 'brief',
+                      fromBox: target.briefKind,
+                      boardId: board.id,
+                      nodeId: target.nodeId,
+                      subId: target.subId
+                    },
+                    'quick'
+                  );
+                  onClose();
+                }}
+              >
+                随手记
+              </button>
+            </div>
+          </div>
           {target.briefKind === 'watch' && target.nodeId && (
             <>
               <div className="ctx-sep" />
