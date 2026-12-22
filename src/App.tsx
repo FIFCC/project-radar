@@ -533,15 +533,7 @@ export function App() {
       patchBoard(boardId, (b) => ({
         ...b,
         updatedAt: nowIso,
-        nodes: b.nodes.map((n) => {
-          if (n.id !== nodeId) return n;
-          const nextDone = !isNodeCompleted(n);
-          return {
-            ...n,
-            done: nextDone,
-            subNodes: n.subNodes?.map((s) => (s.name.trim() ? { ...s, done: nextDone } : s))
-          };
-        })
+        nodes: b.nodes.map((n) => (n.id === nodeId ? { ...n, done: !n.done } : n))
       }));
       notify('节点进度已更新（自动保存）');
     },
@@ -556,14 +548,11 @@ export function App() {
         updatedAt: nowIso,
         nodes: b.nodes.map((n) => {
           if (n.id !== nodeId) return n;
-          const nextSubs = (n.subNodes ?? []).map((s) =>
-            s.id === subId ? { ...s, done: !s.done } : s
-          );
-          const validSubs = nextSubs.filter((s) => s.name.trim().length > 0);
           return {
             ...n,
-            done: validSubs.length > 0 && validSubs.every((s) => s.done),
-            subNodes: nextSubs
+            subNodes: (n.subNodes ?? []).map((s) =>
+              s.id === subId ? { ...s, done: !s.done } : s
+            )
           };
         })
       }));
@@ -1123,7 +1112,7 @@ export function App() {
                     }
                   : s
               );
-              return { ...n, done: false, subNodes: nextSubs };
+              return { ...n, subNodes: nextSubs };
             })
           }));
         } else if (node) {

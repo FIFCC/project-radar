@@ -39,11 +39,7 @@ export function getValidSubNodes(node: ProjectNode) {
 }
 
 export function isNodeCompleted(node: ProjectNode): boolean {
-  const subs = getValidSubNodes(node);
-  if (subs.length > 0) {
-    return node.done || subs.every((s) => s.done);
-  }
-  return node.done;
+  return Boolean(node.done);
 }
 
 export function calcProgress(board: BoardItem): number {
@@ -54,12 +50,8 @@ export function calcProgress(board: BoardItem): number {
   for (const node of valid) {
     const subs = getValidSubNodes(node);
     if (subs.length > 0) {
-      if (node.done) {
-        totalWeight += 1;
-      } else {
-        const subDone = subs.filter((s) => s.done).length;
-        totalWeight += subDone / subs.length;
-      }
+      const subDone = subs.filter((s) => s.done).length;
+      totalWeight += ((node.done ? 1 : 0) + subDone) / (subs.length + 1);
     } else {
       totalWeight += node.done ? 1 : 0;
     }

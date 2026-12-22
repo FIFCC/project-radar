@@ -162,15 +162,9 @@ export function DetailView({
     onPatchBoard(board.id, (prev) => {
       const updated = prev.nodes.map((n) => {
         if (n.id !== nodeId) return n;
-        let nextSubs = n.subNodes;
-        // 勾选/取消父节点时，同步其已有子交付勾选状态
-        if (patch.done !== undefined && n.subNodes && n.subNodes.some((s) => s.name.trim())) {
-          nextSubs = n.subNodes.map((s) => (s.name.trim() ? { ...s, done: Boolean(patch.done) } : s));
-        }
         return {
           ...n,
           ...patch,
-          subNodes: nextSubs,
           followupUpdatedAt: patch.followup !== undefined ? nowIso : n.followupUpdatedAt
         };
       });
@@ -241,11 +235,8 @@ export function DetailView({
             : s
         );
         const ensured = ensureTrailingBlankSub(mapped);
-        const validSubs = ensured.filter((s) => s.name.trim().length > 0);
-        const allSubDone = validSubs.length > 0 && validSubs.every((s) => s.done);
         return {
           ...n,
-          done: validSubs.length > 0 ? allSubDone : n.done,
           subNodes: ensured
         };
       })
@@ -260,10 +251,8 @@ export function DetailView({
       nodes: prev.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         const remaining = (n.subNodes ?? []).filter((s) => s.id !== subId);
-        const validSubs = remaining.filter((s) => s.name.trim().length > 0);
         return {
           ...n,
-          done: validSubs.length > 0 ? validSubs.every((s) => s.done) : n.done,
           subNodes: remaining.length ? ensureTrailingBlankSub(remaining) : []
         };
       })
