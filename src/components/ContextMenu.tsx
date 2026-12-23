@@ -61,6 +61,7 @@ interface ContextMenuProps {
   onStartRenameQuickTask: (taskId: string) => void;
   onMoveQuickTaskOrder: (taskId: string, dir: -1 | 1) => void;
   onPromoteQuickTask: (taskId: string) => void;
+  onMoveQuickTaskToBoard: (taskId: string, boardId: string, nodeId?: string) => void;
   onDeleteQuickTask: (taskId: string) => void;
   onMoveBriefItem: (payload: FlosDragPayload, targetBox: BriefBoxKind) => void;
 }
@@ -106,6 +107,7 @@ export function ContextMenu({
   onStartRenameQuickTask,
   onMoveQuickTaskOrder,
   onPromoteQuickTask,
+  onMoveQuickTaskToBoard,
   onDeleteQuickTask,
   onMoveBriefItem
 }: ContextMenuProps) {
@@ -672,8 +674,32 @@ export function ContextMenu({
             onPromoteQuickTask(task.id);
           }}
         >
-          <span>转为正式项目 →</span>
+          <span>转为新项目 →</span>
         </button>
+        {boards.some((b) => !b.archived && b.title.trim()) && (
+          <>
+            <div className="ctx-sub-row">
+              <span>移入现有项目</span>
+            </div>
+            <div className="ctx-cat-chips">
+              {boards
+                .filter((b) => !b.archived && b.title.trim())
+                .map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className="ctx-chip"
+                    onClick={() => {
+                      onMoveQuickTaskToBoard(task.id, b.id);
+                      onClose();
+                    }}
+                  >
+                    {b.title}
+                  </button>
+                ))}
+            </div>
+          </>
+        )}
         <div className="ctx-sep" />
         <button
           type="button"
@@ -722,8 +748,32 @@ export function ContextMenu({
               onPromoteQuickTask(task.id);
             }}
           >
-            <span>转为正式项目 →</span>
+            <span>转为新项目 →</span>
           </button>
+          {boards.some((b) => !b.archived && b.title.trim()) && (
+            <>
+              <div className="ctx-sub-row">
+                <span>移入现有项目</span>
+              </div>
+              <div className="ctx-cat-chips">
+                {boards
+                  .filter((b) => !b.archived && b.title.trim())
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className="ctx-chip"
+                      onClick={() => {
+                        onMoveQuickTaskToBoard(task.id, b.id);
+                        onClose();
+                      }}
+                    >
+                      {b.title}
+                    </button>
+                  ))}
+              </div>
+            </>
+          )}
           <div className="ctx-sep" />
           <div className="ctx-sub-row">
             <span>移到</span>

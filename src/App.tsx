@@ -1208,6 +1208,102 @@ export function App() {
     [workspace.quickTasks, workspace.boards, commitWorkspace, patchBoard, notify]
   );
 
+  const handleMoveQuickTaskToBoard = useCallback(
+    (taskId: string, boardId: string, nodeId?: string) => {
+      const task = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
+      const board = workspace.boards.find((b) => b.id === boardId);
+      if (!task || !board) return;
+
+      const nowIso = new Date().toISOString();
+      const prevQuickTasks = workspace.quickTasks ?? [];
+      const prevBoard = board;
+      const targetNode = nodeId ? board.nodes.find((n) => n.id === nodeId) : undefined;
+
+      if (targetNode) {
+        const newSub = {
+          id: createId('sub'),
+          name: task.title,
+          done: task.done,
+          dueDate: task.dueDate || '',
+          followup: task.followup || '',
+          followupUpdatedAt: task.followupUpdatedAt || nowIso,
+          needWatch: Boolean(task.needWatch),
+          needSync: Boolean(task.needSync)
+        };
+        commitWorkspace((prev) => ({
+          ...prev,
+          quickTasks: (prev.quickTasks ?? []).filter((t) => t.id !== taskId),
+          boards: prev.boards.map((b) => {
+            if (b.id !== boardId) return b;
+            return {
+              ...b,
+              updatedAt: nowIso,
+              nodes: b.nodes.map((n) => {
+                if (n.id !== targetNode.id) return n;
+                const existing = n.subNodes ?? [];
+                const realSubs = existing.filter((s) => s.name.trim().length > 0);
+                const blankSubs = existing.filter((s) => !s.name.trim());
+                return {
+                  ...n,
+                  subNodes: [...realSubs, newSub, ...blankSubs]
+                };
+              })
+            };
+          })
+        }));
+        setHighlightBoardId(boardId);
+        window.setTimeout(() => setHighlightBoardId(null), 1200);
+        notify(
+          `已将「${task.title}」移入「${board.title || '未命名'} · ${targetNode.name}」为子项`,
+          () => {
+            commitWorkspace((prev) => ({
+              ...prev,
+              quickTasks: prevQuickTasks,
+              boards: prev.boards.map((b) => (b.id === boardId ? prevBoard : b))
+            }));
+          }
+        );
+        return;
+      }
+
+      const newNode = {
+        id: createId('n'),
+        name: task.title,
+        dueDate: task.dueDate || '',
+        followup: task.followup || '',
+        followupUpdatedAt: task.followupUpdatedAt || nowIso,
+        done: task.done,
+        needWatch: Boolean(task.needWatch),
+        needSync: Boolean(task.needSync)
+      };
+
+      commitWorkspace((prev) => ({
+        ...prev,
+        quickTasks: (prev.quickTasks ?? []).filter((t) => t.id !== taskId),
+        boards: prev.boards.map((b) => {
+          if (b.id !== boardId) return b;
+          const realNodes = b.nodes.filter((n) => n.name.trim().length > 0);
+          const blankNodes = b.nodes.filter((n) => !n.name.trim());
+          return {
+            ...b,
+            updatedAt: nowIso,
+            nodes: [...realNodes, newNode, ...blankNodes]
+          };
+        })
+      }));
+      setHighlightBoardId(boardId);
+      window.setTimeout(() => setHighlightBoardId(null), 1200);
+      notify(`已将「${task.title}」移入项目「${board.title || '未命名'}」`, () => {
+        commitWorkspace((prev) => ({
+          ...prev,
+          quickTasks: prevQuickTasks,
+          boards: prev.boards.map((b) => (b.id === boardId ? prevBoard : b))
+        }));
+      });
+    },
+    [workspace.quickTasks, workspace.boards, commitWorkspace, notify]
+  );
+
   const handlePromoteQuickTask = useCallback(
     (taskId: string) => {
       const task = (workspace.quickTasks ?? []).find((t) => t.id === taskId);
@@ -1831,6 +1927,7 @@ export function App() {
           onCancelRenameNode={() => setRenamingNode(null)}
           onReorderBoards={handleReorderBoards}
           onReorderNodes={handleReorderNodes}
+          onMoveQuickTaskToBoard={handleMoveQuickTaskToBoard}
         />
       </div>
 
@@ -1919,6 +2016,7 @@ export function App() {
         onStartRenameQuickTask={(taskId) => setRenamingQuickTaskId(taskId)}
         onMoveQuickTaskOrder={handleMoveQuickTaskOrder}
         onPromoteQuickTask={handlePromoteQuickTask}
+        onMoveQuickTaskToBoard={handleMoveQuickTaskToBoard}
         onDeleteQuickTask={handleDeleteQuickTask}
         onMoveBriefItem={handleDropToBriefBox}
       />

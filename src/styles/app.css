@@ -817,6 +817,17 @@ select {
   border-color: var(--text-1);
   box-shadow: 0 0 0 2px rgba(31, 35, 40, 0.12);
 }
+.board-col.drop-target-board {
+  border-color: var(--text-1);
+  border-style: dashed;
+  box-shadow: 0 0 0 2px rgba(31, 35, 40, 0.1);
+}
+.node-card.drop-target-node {
+  border-color: var(--text-1) !important;
+  border-style: dashed !important;
+  background: var(--surface) !important;
+  box-shadow: 0 0 0 1px rgba(31, 35, 40, 0.12);
+}
 .board-col.is-draft {
   border-style: dashed;
   border-color: #9aa4b0;
@@ -1285,6 +1296,9 @@ select {
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px 8px 6px;
+  max-width: 244px;
+  max-height: 124px;
+  overflow-y: auto;
 }
 
 .ctx-chip {
@@ -1295,6 +1309,10 @@ select {
   padding: 2px 7px;
   border-radius: 4px;
   cursor: pointer;
+  max-width: 224px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ctx-chip:hover {
   border-color: var(--border);

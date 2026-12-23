@@ -11,7 +11,12 @@ import {
   isBlankBoard,
   isNodeCompleted
 } from '../services/healthEngine';
-import { clearFlosDrag, startFlosDrag } from '../services/dragPayload';
+import {
+  clearFlosDrag,
+  getActiveFlosDrag,
+  readFlosDragFromDrop,
+  startFlosDrag
+} from '../services/dragPayload';
 
 interface BoardTrackProps {
   boards: BoardItem[];
@@ -40,6 +45,7 @@ interface BoardTrackProps {
   onCancelRenameNode: () => void;
   onReorderBoards: (fromBoardId: string, toBoardId: string) => void;
   onReorderNodes: (boardId: string, fromNodeId: string, toNodeId: string) => void;
+  onMoveQuickTaskToBoard: (taskId: string, boardId: string, nodeId?: string) => void;
 }
 
 export function BoardTrack({
@@ -62,7 +68,8 @@ export function BoardTrack({
   onCommitRenameNode,
   onCancelRenameNode,
   onReorderBoards,
-  onReorderNodes
+  onReorderNodes,
+  onMoveQuickTaskToBoard
 }: BoardTrackProps) {
   const trackWrapRef = useRef<HTMLDivElement>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
@@ -76,8 +83,21 @@ export function BoardTrack({
   const [dragNode, setDragNode] = useState<{ boardId: string; nodeId: string } | null>(null);
   const [overNode, setOverNode] = useState<{ boardId: string; nodeId: string } | null>(null);
   const [dragSubId, setDragSubId] = useState<string | null>(null);
+  const [dropQuickBoardId, setDropQuickBoardId] = useState<string | null>(null);
+  const [dropQuickNode, setDropQuickNode] = useState<{ boardId: string; nodeId: string } | null>(
+    null
+  );
   const boardRenameRef = useRef<HTMLInputElement>(null);
   const nodeRenameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const clearDropHighlight = () => {
+      setDropQuickBoardId(null);
+      setDropQuickNode(null);
+    };
+    window.addEventListener('dragend', clearDropHighlight);
+    return () => window.removeEventListener('dragend', clearDropHighlight);
+  }, []);
 
   useEffect(() => {
     if (renamingBoardId) {
@@ -191,7 +211,8 @@ export function BoardTrack({
                   enteringBoardId === board.id ? 'entering' : '',
                   highlightBoardId === board.id ? 'highlight' : '',
                   dragBoardId === board.id ? 'is-dragging' : '',
-                  overBoardId === board.id && dragBoardId !== board.id ? 'drag-over-col' : ''
+                  overBoardId === board.id && dragBoardId !== board.id ? 'drag-over-col' : '',
+                  dropQuickBoardId === board.id ? 'drop-target-board' : ''
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -208,23 +229,47 @@ export function BoardTrack({
                   );
                 }}
                 onDragOver={(e) => {
-                  if (!dragBoardId || dragBoardId === board.id || dragNode || dragSubId) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = 'move';
-                  setOverBoardId(board.id);
+                  if (dragBoardId && dragBoardId !== board.id && !dragNode && !dragSubId) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    setOverBoardId(board.id);
+                    return;
+                  }
+                  const payload = getActiveFlosDrag();
+                  if (payload?.quickTaskId && !viewArchive) {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dropQuickBoardId !== board.id) setDropQuickBoardId(board.id);
+                  }
                 }}
-                onDragLeave={() => {
+                onDragLeave={(e) => {
                   if (overBoardId === board.id) setOverBoardId(null);
+                  if (
+                    dropQuickBoardId === board.id &&
+                    !e.currentTarget.contains(e.relatedTarget as Node | null)
+                  ) {
+                    setDropQuickBoardId(null);
+                  }
                 }}
                 onDrop={(e) => {
-                  if (!dragBoardId || dragNode || dragSubId) return;
-                  e.preventDefault();
-                  if (dragBoardId !== board.id) {
-                    onReorderBoards(dragBoardId, board.id);
+                  if (dragBoardId && !dragNode && !dragSubId) {
+                    e.preventDefault();
+                    if (dragBoardId !== board.id) {
+                      onReorderBoards(dragBoardId, board.id);
+                    }
+                    setDragBoardId(null);
+                    setOverBoardId(null);
+                    clearFlosDrag();
+                    return;
                   }
-                  setDragBoardId(null);
-                  setOverBoardId(null);
-                  clearFlosDrag();
+                  const payload = readFlosDragFromDrop(e.dataTransfer);
+                  setDropQuickBoardId(null);
+                  setDropQuickNode(null);
+                  if (payload?.quickTaskId && !viewArchive) {
+                    e.preventDefault();
+                    clearFlosDrag();
+                    onMoveQuickTaskToBoard(payload.quickTaskId, board.id);
+                  }
                 }}
                 onDragEnd={() => {
                   setDragBoardId(null);
@@ -382,6 +427,10 @@ export function BoardTrack({
                                   overNode.nodeId === node.id &&
                                   dragNode?.nodeId !== node.id
                                     ? 'drag-over-top'
+                                    : '',
+                                  dropQuickNode?.boardId === board.id &&
+                                  dropQuickNode.nodeId === node.id
+                                    ? 'drop-target-node'
                                     : ''
                                 ]
                                   .filter(Boolean)
@@ -402,29 +451,60 @@ export function BoardTrack({
                                 }}
                                 onDragOver={(e) => {
                                   if (
-                                    !dragNode ||
-                                    dragNode.boardId !== board.id ||
-                                    dragNode.nodeId === node.id
-                                  )
+                                    dragNode &&
+                                    dragNode.boardId === board.id &&
+                                    dragNode.nodeId !== node.id
+                                  ) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'move';
+                                    setOverNode({ boardId: board.id, nodeId: node.id });
                                     return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  e.dataTransfer.dropEffect = 'move';
-                                  setOverNode({ boardId: board.id, nodeId: node.id });
+                                  }
+                                  const payload = getActiveFlosDrag();
+                                  if (payload?.quickTaskId && !viewArchive) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.dataTransfer.dropEffect = 'move';
+                                    if (dropQuickBoardId) setDropQuickBoardId(null);
+                                    if (
+                                      dropQuickNode?.boardId !== board.id ||
+                                      dropQuickNode.nodeId !== node.id
+                                    ) {
+                                      setDropQuickNode({ boardId: board.id, nodeId: node.id });
+                                    }
+                                  }
                                 }}
-                                onDragLeave={() => {
+                                onDragLeave={(e) => {
                                   if (overNode?.nodeId === node.id) setOverNode(null);
+                                  if (
+                                    dropQuickNode?.nodeId === node.id &&
+                                    !e.currentTarget.contains(e.relatedTarget as Node | null)
+                                  ) {
+                                    setDropQuickNode(null);
+                                  }
                                 }}
                                 onDrop={(e) => {
-                                  if (!dragNode || dragNode.boardId !== board.id) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (dragNode.nodeId !== node.id) {
-                                    onReorderNodes(board.id, dragNode.nodeId, node.id);
+                                  if (dragNode && dragNode.boardId === board.id) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (dragNode.nodeId !== node.id) {
+                                      onReorderNodes(board.id, dragNode.nodeId, node.id);
+                                    }
+                                    setDragNode(null);
+                                    setOverNode(null);
+                                    clearFlosDrag();
+                                    return;
                                   }
-                                  setDragNode(null);
-                                  setOverNode(null);
-                                  clearFlosDrag();
+                                  const payload = readFlosDragFromDrop(e.dataTransfer);
+                                  setDropQuickBoardId(null);
+                                  setDropQuickNode(null);
+                                  if (payload?.quickTaskId && !viewArchive) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    clearFlosDrag();
+                                    onMoveQuickTaskToBoard(payload.quickTaskId, board.id, node.id);
+                                  }
                                 }}
                                 onDragEnd={(e) => {
                                   e.stopPropagation();
